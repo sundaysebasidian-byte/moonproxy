@@ -893,7 +893,7 @@ pub fn HostEmulator::logs(
   self : HostEmulator,
   level~ : @moonproxy.LogLevel = Trace,
 ) -> Array[String] {
-  self.logs.filter(fn(l) { l.0 >= level }).map(fn(l) { l.1 })
+  self.logs.filter(fn(l) { l.0.compare(level) >= 0 }).map(fn(l) { l.1 })
 }
 
 ///|

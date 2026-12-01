@@ -297,7 +297,7 @@ pub extend LogLevel with Debug::{to_repr}
 pub extend LogLevel with Eq::{equal, not_equal}
 
 ///|
-pub extend LogLevel with Compare::{compare, op_lt, op_le, op_gt, op_ge}
+pub extend LogLevel with Compare::{compare}
 
 ///|
 pub extend LogLevel with Show::{output, to_string}
