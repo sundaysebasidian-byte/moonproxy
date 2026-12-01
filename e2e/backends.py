@@ -17,6 +17,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+SSE_CONTINUE = threading.Event()  # E2E client signals after reading event one
 SEEN = []  # (method, path) of every request the echo backend received
 
 
@@ -34,7 +35,7 @@ class Echo(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _chunked(self, ctype, parts, pause):
+    def _chunked(self, ctype, parts, pause, gate=None):
         self.send_response(200)
         if ctype:
             self.send_header("content-type", ctype)
@@ -45,7 +46,11 @@ class Echo(BaseHTTPRequestHandler):
             self.wfile.write(b"%x\r\n%s\r\n" % (len(raw), raw))
             self.wfile.flush()
             if i == 0:
-                time.sleep(pause)
+                if gate is None:
+                    time.sleep(pause)
+                elif not gate.wait(timeout=10):
+                    self.close_connection = True
+                    return  # never release event two without the client acknowledgement
         self.wfile.write(b"0\r\n\r\n")
 
     def _read_body(self):
@@ -84,7 +89,7 @@ class Echo(BaseHTTPRequestHandler):
         if self.path == "/sse":
             # One complete event, a pause, then an event split mid-number.
             self._chunked("text/event-stream",
-                          ["data: 13812345678\n\n", "data: 139123", "45678\n\n"], 1.5)
+                          ["data: 13812345678\n\n", "data: 139123", "45678\n\n"], 0, SSE_CONTINUE)
             return
         if self.path == "/hello":
             self._send(200, "hello", "text/plain")

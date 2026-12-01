@@ -7,7 +7,7 @@ of moon.pkg for plugin packages. Other entries in moon.pkg, including other
   python3 scripts/gen_exports.py path/to/pkg  # your own plugin package(s)
   python3 scripts/gen_exports.py --check      # CI: fail if anything is stale
 """
-import pathlib, re, sys
+import argparse, pathlib, re, sys
 
 # (export name, params, returns, sdk function)
 EXPORTS = [
@@ -112,8 +112,11 @@ def with_link(pkg):
     return pkg[:open_paren + 1] + body + pkg[end - 1:]
 
 def main():
-    check = "--check" in sys.argv
-    dirs = [pathlib.Path(a) for a in sys.argv[1:] if not a.startswith("--")]
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--check", action="store_true", help="check without writing")
+    parser.add_argument("packages", type=pathlib.Path, nargs="*")
+    args = parser.parse_intermixed_args()
+    check, dirs = args.check, args.packages
     if not dirs:
         dirs = sorted(p for p in pathlib.Path("examples").iterdir() if (p / "moon.pkg").exists())
     stale = []

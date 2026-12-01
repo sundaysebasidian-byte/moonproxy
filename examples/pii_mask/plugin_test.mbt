@@ -138,3 +138,30 @@ test "server-sent events stream event by event, masked" {
     content="data: call 138****5678\n\ndata: 139****5678\r\n\r\ndata: end",
   )
 }
+
+///|
+test "a streaming response counts once regardless of how many events change" {
+  let emu = @proxytest.HostEmulator::new()
+  assert_true(emu.start())
+  let id = emu.init_http()
+  let _ = emu.call_on_response_headers(id, [
+    ("content-type", "text/event-stream"),
+  ])
+  let a = emu.call_on_response_body(
+    id,
+    b"data: 13812345678\n\n",
+    end_of_stream=false,
+  )
+  let b = emu.call_on_response_body(
+    id,
+    b"data: 13912345678\n\n",
+    end_of_stream=true,
+  )
+  inspect(a, content="Continue")
+  inspect(b, content="Continue")
+  inspect(
+    @utf8.decode_lossy(emu.forwarded_response_body(id)),
+    content="data: 138****5678\n\ndata: 139****5678\n\n",
+  )
+  debug_inspect(emu.metric("pii_mask.masked_responses"), content="Some(1)")
+}

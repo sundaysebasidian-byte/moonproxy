@@ -66,6 +66,7 @@ pub fn current_time_nanos() -> Int64 {
 ///|
 /// Call `RootContext::on_tick` every `ms` milliseconds (0 disables it).
 pub fn set_tick_period_ms(ms : Int32) -> Unit raise HostError {
+  guard ms >= 0 else { raise HostError("set_tick_period_ms", BadArgument) }
   check("set_tick_period_ms", host().set_tick_period_ms(ms))
 }
 
@@ -123,6 +124,9 @@ pub fn get_buffer(
   start~ : Int32 = 0,
   size~ : Int32 = MAX_SIZE,
 ) -> Bytes raise HostError {
+  guard start >= 0 && size >= 0 else {
+    raise HostError("get_buffer", BadArgument)
+  }
   get_buffer_or_empty("get_buffer", kind, start, size)
 }
 
@@ -135,6 +139,9 @@ pub fn set_buffer(
   size : Int32,
   data : Bytes,
 ) -> Unit raise HostError {
+  guard start >= 0 && size >= 0 else {
+    raise HostError("set_buffer", BadArgument)
+  }
   check("set_buffer", host().set_buffer(kind, start, size, data))
 }
 
@@ -493,14 +500,13 @@ pub(all) struct HttpCallResponse {
 }
 
 ///|
-/// Value of one response header (first match, names compared lower-case).
+/// First matching response header, comparing names without ASCII case.
 pub fn HttpCallResponse::header(
   self : HttpCallResponse,
   name : String,
 ) -> String? {
-  let name = name.to_lower()
   for pair in self.headers {
-    if pair.0 == name {
+    if pair.0.equal_ignore_ascii_case(name) {
       return Some(pair.1)
     }
   }
@@ -509,12 +515,17 @@ pub fn HttpCallResponse::header(
 
 ///|
 fn parse_status(s : String) -> Int32 {
+  guard s.length() == 3 else { return 0 }
   let mut n = 0
   for c in s {
-    guard c >= '0' && c <= '9' && n < 1000 else { return 0 }
+    guard c >= '0' && c <= '9' else { return 0 }
     n = n * 10 + (c.to_int() - '0'.to_int())
   }
-  n
+  if n >= 100 && n <= 599 {
+    n
+  } else {
+    0
+  }
 }
 
 ///|
@@ -561,6 +572,9 @@ pub fn dispatch_http_call(
   timeout_ms~ : Int32 = 5000,
   callback : (HttpCallResponse?) -> Unit raise,
 ) -> Int32 raise HostError {
+  guard timeout_ms >= 0 else {
+    raise HostError("dispatch_http_call", BadArgument)
+  }
   let (st, token) = host().http_call(
     upstream,
     serialize_map(headers),
@@ -576,10 +590,27 @@ pub fn dispatch_http_call(
 // ---- properties -------------------------------------------------------
 
 ///|
+// Property path segments are NUL-delimited on the wire. A NUL inside a
+// segment cannot be represented without changing which property is named.
+fn checked_property_path(
+  op : String,
+  path : Array[String],
+) -> Bytes raise HostError {
+  for segment in path {
+    if segment.contains_char('\u{0}') {
+      raise HostError(op, BadArgument)
+    }
+  }
+  serialize_path(path)
+}
+
+///|
 /// Read a host property such as `["request", "path"]` or
 /// `["source", "address"]`. `None` if the property does not exist.
 pub fn get_property(path : Array[String]) -> Bytes? raise HostError {
-  let (st, data) = host().get_property(serialize_path(path))
+  let (st, data) = host().get_property(
+    checked_property_path("get_property", path),
+  )
   match st {
     Ok => Some(data)
     NotFound => None
@@ -598,7 +629,10 @@ pub fn set_property(
   path : Array[String],
   value : Bytes,
 ) -> Unit raise HostError {
-  check("set_property", host().set_property(serialize_path(path), value))
+  check(
+    "set_property",
+    host().set_property(checked_property_path("set_property", path), value),
+  )
 }
 
 // ---- shared data (per-VM key/value store with CAS) ----------------------

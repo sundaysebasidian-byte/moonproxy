@@ -12,16 +12,26 @@ priv struct HeadersRoot {
 ///|
 impl @moonproxy.RootContext for HeadersRoot with fn on_plugin_start(self, _) {
   let raw = @moonproxy.get_plugin_configuration()
-  if raw.length() == 0 {
-    return true
+  let cfg = @json.parse(
+    if raw.length() == 0 {
+      "{}"
+    } else {
+      @utf8.decode_lossy(raw)
+    },
+  )
+  guard cfg is Object(o) else { return false }
+  let name = match o.get("header") {
+    None => "x-powered-by"
+    Some(String(h)) if h != "" => h.to_lower()
+    _ => return false
   }
-  let cfg = @json.parse(@utf8.decode_lossy(raw))
-  if cfg is { "header": String(h), .. } {
-    self.name = h.to_lower()
+  let value = match o.get("value") {
+    None => "moonproxy"
+    Some(String(v)) => v
+    _ => return false
   }
-  if cfg is { "value": String(v), .. } {
-    self.value = v
-  }
+  self.name = name
+  self.value = value
   true
 }
 

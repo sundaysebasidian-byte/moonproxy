@@ -28,7 +28,7 @@ struct HostEmulator {
   shared : Map[String, (Bytes, Int32)]
   mut cas_counter : Int32
   queue_ids : Map[String, Int32]
-  queues : Map[Int32, Array[Bytes]]
+  queues : Map[Int32, @deque.Deque[Bytes]]
   ready_queues : Array[Int32]
   properties : Map[String, Bytes]
   metric_ids : Map[String, Int32]
@@ -170,6 +170,7 @@ pub fn HostEmulator::new(
 pub fn HostEmulator::start(self : HostEmulator) -> Bool {
   self.active = self.root_id
   let vm = @moonproxy.abi_on_vm_start(self.root_id, self.vm_config.length())
+  guard vm != 0 else { return false }
   self.active = self.root_id
   self.configuring = true
   let cfg = @moonproxy.abi_on_configure(
@@ -177,7 +178,7 @@ pub fn HostEmulator::start(self : HostEmulator) -> Bool {
     self.plugin_config.length(),
   )
   self.configuring = false
-  vm != 0 && cfg != 0
+  cfg != 0
 }
 
 ///|
@@ -273,6 +274,9 @@ pub fn HostEmulator::call_on_request_headers(
   end_of_stream~ : Bool = false,
 ) -> @moonproxy.Action {
   let s = self.stream(id)
+  if s.request_ended() {
+    return Pause
+  }
   s.maps[HttpRequestHeaders] = lower_pairs(headers)
   s.req_headers = Writable
   self.active = id
@@ -420,6 +424,10 @@ fn HostEmulator::body(
   s.buffers[kind] = buf
   self.active = id
   let a = to_action(call(id, buf.length(), b2i(eos)))
+  if s.reset || (kind == HttpRequestBody && s.local_response is Some(_)) {
+    s.buffers[kind] = b""
+    return Pause
+  }
   if a == Continue {
     self.flush(s, kind)
   } else {
@@ -504,19 +512,19 @@ pub fn HostEmulator::call_on_request_trailers(
     return Pause
   }
   if s.req_stop_all {
-    s.held_req.push(Trailers(trailers))
+    s.held_req.push(Trailers(trailers.copy()))
     return Pause
   }
   s.maps[HttpRequestTrailers] = lower_pairs(trailers)
   s.req_trailers = Writable
   self.active = id
   let a = to_action(@moonproxy.abi_on_request_trailers(id, trailers.length()))
+  s.request_paused = a == Pause
   if a == Continue {
     // Continuing at the trailers releases everything still held back:
     // paused headers and buffered body leave with them.
     s.req_trailers = Closed
     s.req_headers = Closed
-    s.request_paused = false
     self.flush(s, HttpRequestBody)
   }
   self.settle()
@@ -531,6 +539,9 @@ pub fn HostEmulator::call_on_response_headers(
   end_of_stream~ : Bool = false,
 ) -> @moonproxy.Action {
   let s = self.stream(id)
+  if s.request_ended() {
+    return Pause
+  }
   s.maps[HttpResponseHeaders] = lower_pairs(headers)
   s.resp_headers = Writable
   self.active = id
@@ -556,6 +567,9 @@ pub fn HostEmulator::call_on_response_body(
   end_of_stream~ : Bool = true,
 ) -> @moonproxy.Action {
   let s = self.stream(id)
+  if s.request_ended() {
+    return Pause
+  }
   if s.resp_stop_all {
     s.held_resp.push(Data(chunk, end_of_stream))
     return Pause
@@ -583,20 +597,23 @@ pub fn HostEmulator::call_on_response_trailers(
   trailers : Array[(String, String)],
 ) -> @moonproxy.Action {
   let s = self.stream(id)
+  if s.request_ended() {
+    return Pause
+  }
   if s.resp_stop_all {
-    s.held_resp.push(Trailers(trailers))
+    s.held_resp.push(Trailers(trailers.copy()))
     return Pause
   }
   s.maps[HttpResponseTrailers] = lower_pairs(trailers)
   s.resp_trailers = Writable
   self.active = id
   let a = to_action(@moonproxy.abi_on_response_trailers(id, trailers.length()))
+  s.response_paused = a == Pause
   if a == Continue {
     // Continuing at the trailers releases everything still held back:
     // paused headers and buffered body leave with them.
     s.resp_trailers = Closed
     s.resp_headers = Closed
-    s.response_paused = false
     self.flush(s, HttpResponseBody)
   }
   // A local response sent this late is not replayed through the filter.
@@ -774,7 +791,7 @@ pub fn HostEmulator::request_headers(
   self : HostEmulator,
   id : Int32,
 ) -> Array[(String, String)] {
-  self.stream(id).maps.get(HttpRequestHeaders).unwrap_or([])
+  self.stream(id).maps.get(HttpRequestHeaders).unwrap_or([]).copy()
 }
 
 ///|
@@ -782,7 +799,7 @@ pub fn HostEmulator::response_headers(
   self : HostEmulator,
   id : Int32,
 ) -> Array[(String, String)] {
-  self.stream(id).maps.get(HttpResponseHeaders).unwrap_or([])
+  self.stream(id).maps.get(HttpResponseHeaders).unwrap_or([]).copy()
 }
 
 ///|
@@ -843,7 +860,9 @@ pub fn HostEmulator::local_response(
   self : HostEmulator,
   id : Int32,
 ) -> LocalResponse? {
-  self.stream(id).local_response
+  self.stream(id).local_response.map(fn(r) {
+    { ..r, headers: r.headers.copy(), }
+  })
 }
 
 ///|
@@ -899,7 +918,12 @@ pub fn HostEmulator::logs(
 ///|
 /// Callouts sent and not yet answered, in token order.
 pub fn HostEmulator::http_calls(self : HostEmulator) -> Array[HttpCall] {
-  let out = self.calls.values().collect()
+  let out = self.calls
+    .values()
+    .map(fn(c) {
+      { ..c, headers: c.headers.copy(), trailers: c.trailers.copy(), }
+    })
+    .collect()
   out.sort_by_key(fn(c) { c.token })
   out
 }

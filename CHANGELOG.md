@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Match HTTP callout response header names case-insensitively and keep the
+  first match. Malformed response status values are reported as unknown.
+- Reject negative buffer ranges and durations before they reach the host,
+  and reject property path segments that cannot be represented by the ABI.
+- Make the test host stop after a rejected VM start, stop forwarding
+  terminated streams, and close trailer maps when a paused stream resumes.
+  Inspection results cannot mutate host state. Shared queues use a deque
+  so draining a backlog does not shift the remaining items.
+- Reject invalid configuration in the header, authorization, and TCP quota
+  examples; canonicalize configured authorization header names. Count each
+  masked response once even when it contains multiple masked SSE events.
+- Make the verification tools reject invalid Wasm and incomplete benchmark
+  runs, clean up only the current invocation's Envoy container, and check
+  SSE flushing and TCP relay without depending on scheduling or packet
+  boundaries.
+
 ## 0.1.1
 
 - Byte-exact header API: `get_header_bytes`, `get_header_map_bytes`,

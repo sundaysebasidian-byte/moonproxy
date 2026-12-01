@@ -9,6 +9,7 @@ import concurrent.futures
 import http.client
 import json
 import os
+from pathlib import Path
 import socket
 import subprocess
 import sys
@@ -58,9 +59,18 @@ def request(port, path, method="GET", headers=None, body=None):
         return e.code, dict((k.lower(), v) for k, v in e.headers.items()), e.read()
 
 
-def wait_ready(timeout=60):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+def stop_container(work, process):
+    # Docker writes the ID only when it has created our container. Never stop
+    # another invocation's container if this invocation failed at startup.
+    cid = Path(work, "cid")
+    if cid.exists() and (container := cid.read_text().strip()):
+        subprocess.run(["docker", "stop", "-t", "2", container], capture_output=True)
+    process.wait(timeout=30)
+
+
+def wait_ready(process, timeout=60):
+    deadline = time.monotonic() + timeout
+    while process.poll() is None and time.monotonic() < deadline:
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{ec.ADMIN_PORT}/ready", timeout=1) as r:
                 if r.read().strip() == b"LIVE":
@@ -135,18 +145,22 @@ def test_pii_mask():
     status, _, body = request(port, "/pii-untyped")
     check("pii_mask: body without content-type masked", body == b'{"tel":"138****5678"}', (status, body))
     # Server-sent events: the first event must arrive (masked) while the
-    # backend is still pausing, i.e. it is not held until the stream ends.
+    # backend is waiting for our acknowledgement, before the stream can end.
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    conn.request("GET", "/sse")
-    resp = conn.getresponse()
-    t0 = time.time()
-    first = resp.readline()
-    early = time.time() - t0 < 1.0
-    rest = resp.read()
-    conn.close()
+    backends.SSE_CONTINUE.clear()
+    try:
+        conn.request("GET", "/sse")
+        resp = conn.getresponse()
+        first = resp.readline()
+        # The upstream cannot send the second event until this read succeeds.
+        backends.SSE_CONTINUE.set()
+        rest = resp.read()
+    finally:
+        backends.SSE_CONTINUE.set()
+        conn.close()
     check("pii_mask: server-sent events stream masked, event by event",
-          early and first + rest == b"data: 138****5678\n\ndata: 139****5678\n\n",
-          (early, first + rest))
+          first == b"data: 138****5678\n" and first + rest == b"data: 138****5678\n\ndata: 139****5678\n\n",
+          (first, rest))
 
 
 def test_ext_authz():
@@ -221,7 +235,8 @@ def test_ai_guard():
 def test_tcp_quota():
     with socket.create_connection(("127.0.0.1", TCP_PORT), timeout=5) as s:
         s.sendall(b"ping")
-        check("tcp_quota: data relayed", s.recv(16) == b"ping")
+        with s.makefile("rb") as stream:
+            check("tcp_quota: data relayed", stream.read(4) == b"ping")
     with socket.create_connection(("127.0.0.1", TCP_PORT), timeout=5) as s:
         closed = False
         try:
@@ -263,13 +278,13 @@ def main():
     with open(os.path.join(work, "envoy.json"), "w") as f:
         json.dump(ec.bootstrap(listeners), f, indent=1)
     log = open(os.path.join(work, "envoy.log"), "w")
-    cmd = ["docker", "run", "--rm", "--name", "moonproxy-e2e", "--network", "host",
+    cmd = ["docker", "run", "--rm", "--cidfile", os.path.join(work, "cid"), "--network", "host",
            "-v", f"{wasm_dir}:/plugins:ro", "-v", f"{work}:/cfg:ro", args.image,
            "envoy", "-c", "/cfg/envoy.json", "--concurrency", "4",
            "--component-log-level", "wasm:info"]
     envoy = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
     try:
-        if not wait_ready():
+        if not wait_ready(envoy):
             check("envoy started with all plugins loaded", False)
         else:
             check("envoy started with all plugins loaded", True)
@@ -281,8 +296,7 @@ def main():
                 except Exception as e:  # report and continue with the other plugins
                     check(t.__name__, False, repr(e))
     finally:
-        subprocess.run(["docker", "stop", "-t", "2", "moonproxy-e2e"], capture_output=True)
-        envoy.wait(timeout=30)
+        stop_container(work, envoy)
         log.close()
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")

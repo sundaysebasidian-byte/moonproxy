@@ -162,3 +162,39 @@ test "a duplicated forwarded header is rejected before any callout" {
   inspect(r.status_code, content="400")
   inspect(r.details, content="ext_authz_duplicate_header")
 }
+
+///|
+test "a configured timeout must be an integer in the ABI range" {
+  for
+    cfg in [
+      b"{\"cluster\":\"authz\",\"timeout_ms\":0.5}", b"{\"cluster\":\"authz\",\"timeout_ms\":2147483648}",
+      b"{\"cluster\":\"authz\",\"timeout_ms\":0}",
+    ] {
+    assert_false(@proxytest.HostEmulator::new(plugin_config=cfg).start())
+  }
+  let emu = setup(cfg="{\"cluster\":\"authz\",\"timeout_ms\":2147483647}")
+  let _ = request(emu)
+  inspect(emu.http_calls()[0].timeout_ms, content="2147483647")
+}
+
+///|
+test "a repeated header name in configuration selects its values once" {
+  let emu = setup(
+    cfg="{\"cluster\":\"authz\",\"forward\":[\"Authorization\",\"authorization\"],\"copy_back\":[\"X-User-Id\",\"x-user-id\"]}",
+  )
+  let id = request(emu)
+  let call = emu.http_calls()[0]
+  inspect(
+    call.headers.filter(fn(kv) { kv.0 == "authorization" }).length(),
+    content="1",
+  )
+  emu.call_on_http_call_response(
+    call.token,
+    [(":status", "200"), ("x-user-id", "u42")],
+    b"",
+  )
+  inspect(
+    emu.request_headers(id).filter(fn(kv) { kv.0 == "x-user-id" }).length(),
+    content="1",
+  )
+}
