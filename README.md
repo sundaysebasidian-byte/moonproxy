@@ -162,6 +162,8 @@ CI（[ci.yml](.github/workflows/ci.yml)）为每次提交配置了以下检查�
 3. 在 Envoy v1.34（4 个 worker 线程）里加载全部插件跑[端到端测试](e2e/run.py)，包括限流（先 1 个请求、再 39 个并发请求共享一个桶）、分块响应里跨块的手机号脱敏、callout 鉴权（被拒的 POST body 不会到达上游、鉴权服务挂掉时 fail-open 不透传伪造身份）、ai_guard 的路径绕过、Envoy `/stats` 里的插件指标；固定版本和最新版 MoonBit 各跑一遍；
 4. 用 wrk 对比同一个插件的 MoonBit 版和官方 Rust SDK 版（[bench/](bench/)）：Envoy 用 `direct_response` 直接回复，排除后端干扰，三种情况轮换顺序跑多轮，报告中位数和波动范围。
 
+从 Rust SDK 或 ABI 文档迁移时，宿主调用与 moonproxy 函数的对照见 [docs/api.md](docs/api.md)。
+
 开发中审查和测试实际发现过哪些问题、现在由哪条测试守住，见 [docs/verification.md](docs/verification.md)。
 
 ## 限制与未完成事项
