@@ -115,7 +115,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--check", action="store_true", help="check without writing")
     parser.add_argument("packages", type=pathlib.Path, nargs="*")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     check, dirs = args.check, args.packages
     if not dirs:
         dirs = sorted(p for p in pathlib.Path("examples").iterdir() if (p / "moon.pkg").exists())

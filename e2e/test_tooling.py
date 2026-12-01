@@ -29,6 +29,13 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(pkg.read_bytes(), before)
             self.assertFalse(pkg.with_name("exports.mbt").exists())
 
+    def test_check_can_be_placed_between_packages(self):
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts/gen_exports.py"),
+             "examples/minimal", "--check", "examples/http_headers"],
+            cwd=ROOT, capture_output=True, check=True,
+        )
+
     def test_incomplete_benchmark_is_not_a_result(self):
         valid = "  50%  2ms\n  99%  5ms\n  100 requests in 1.00s\nRequests/sec: 100.0\n"
         def measure(out):
