@@ -92,6 +92,10 @@ pub fn deserialize_map_bytes(
       vlen > bytes.length() - p - klen - 2 {
       raise HostError("map: pair \{i} out of bounds", ParseFailure)
     }
+    // Like proxy-wasm-cpp-host, require the NUL after each name and value.
+    if bytes[p + klen] != b'\x00' || bytes[p + klen + 1 + vlen] != b'\x00' {
+      raise HostError("map: pair \{i} not NUL-terminated", ParseFailure)
+    }
     let k = bytes[p:p + klen].to_owned()
     p += klen + 1
     let v = bytes[p:p + vlen].to_owned()
