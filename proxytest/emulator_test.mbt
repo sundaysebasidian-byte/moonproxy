@@ -811,3 +811,29 @@ test "request data after a local response reaches neither the plugin nor the ups
   inspect(bodies.val, content="0")
   inspect(emu.forwarded_request_body(id).length(), content="0")
 }
+
+///|
+test "raw header API reads and writes the same pairs as the text API" {
+  let raw = Ref(None)
+  let missing = Ref(Some(b""))
+  let emu = install(fn(_) {
+    Fn::new(req_headers=fn() raise {
+      raw.val = @moonproxy.get_header_bytes(HttpRequestHeaders, "x-name")
+      missing.val = @moonproxy.get_header_bytes(HttpRequestHeaders, "nope")
+      let pairs = @moonproxy.get_header_map_bytes(HttpRequestHeaders)
+      pairs.push((b"x-added", b"1"))
+      @moonproxy.set_header_map_bytes(HttpRequestHeaders, pairs)
+      Continue
+    })
+  })
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [(":path", "/"), ("x-name", "v1")])
+  assert_eq(raw.val, Some(b"v1"))
+  assert_eq(missing.val, None)
+  debug_inspect(
+    emu.request_headers(id),
+    content=(
+      #|[(":path", "/"), ("x-name", "v1"), ("x-added", "1")]
+    ),
+  )
+}

@@ -68,6 +68,8 @@ pub fn dequeue_shared_queue(Int32) -> Bytes? raise HostError
 
 pub fn deserialize_map(Bytes) -> Array[(String, String)] raise HostError
 
+pub fn deserialize_map_bytes(Bytes) -> Array[(Bytes, Bytes)] raise HostError
+
 pub fn dispatch_http_call(String, Array[(String, String)], body? : Bytes, trailers? : Array[(String, String)], timeout_ms? : Int32, (HttpCallResponse?) -> Unit raise) -> Int32 raise HostError
 
 pub fn done() -> Unit raise HostError
@@ -80,7 +82,11 @@ pub fn get_downstream_data() -> Bytes raise HostError
 
 pub fn get_header(MapType, String) -> String? raise HostError
 
+pub fn get_header_bytes(MapType, String) -> Bytes? raise HostError
+
 pub fn get_header_map(MapType) -> Array[(String, String)] raise HostError
+
+pub fn get_header_map_bytes(MapType) -> Array[(Bytes, Bytes)] raise HostError
 
 pub fn get_plugin_configuration() -> Bytes raise HostError
 
@@ -178,11 +184,15 @@ pub fn send_http_response(Int32, Array[(String, String)], Bytes, details? : Stri
 
 pub fn serialize_map(Array[(String, String)]) -> Bytes
 
+pub fn serialize_map_bytes(Array[(Bytes, Bytes)]) -> Bytes
+
 pub fn serialize_path(Array[String]) -> Bytes
 
 pub fn set_buffer(BufferType, Int32, Int32, Bytes) -> Unit raise HostError
 
 pub fn set_header_map(MapType, Array[(String, String)]) -> Unit raise HostError
+
+pub fn set_header_map_bytes(MapType, Array[(Bytes, Bytes)]) -> Unit raise HostError
 
 pub fn set_host(&Host) -> Unit
 

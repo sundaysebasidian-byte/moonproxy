@@ -47,3 +47,18 @@ test "property path" {
     ),
   )
 }
+
+///|
+test "raw byte maps keep bytes that are not UTF-8" {
+  let pairs = [(b"x-latin1", b"caf\xe9"), (b"x-bin", b"\xff\x00\xfe")]
+  let bytes = @moonproxy.serialize_map_bytes(pairs)
+  assert_eq(@moonproxy.deserialize_map_bytes(bytes), pairs)
+  // The text API replaces the invalid bytes instead of failing.
+  let text = @moonproxy.deserialize_map(bytes)
+  inspect(text[0].1, content="caf\u{fffd}")
+  // Text and raw serialization agree on valid UTF-8.
+  assert_eq(
+    @moonproxy.serialize_map([("k", "值")]),
+    @moonproxy.serialize_map_bytes([(b"k", @utf8.encode("值"))]),
+  )
+}

@@ -25,14 +25,21 @@ fn read_u32_le(buf : Bytes, at : Int32) -> Int32 {
 /// Serialize header pairs into the proxy-wasm map wire format.
 pub fn serialize_map(pairs : Array[(String, String)]) -> Bytes {
   let encoded = pairs.map(fn(p) { (@utf8.encode(p.0), @utf8.encode(p.1)) })
+  serialize_map_bytes(encoded)
+}
+
+///|
+/// Like `serialize_map`, but for raw bytes: names and values are written
+/// exactly as given, without UTF-8 encoding.
+pub fn serialize_map_bytes(pairs : Array[(Bytes, Bytes)]) -> Bytes {
   let mut size = 4 + pairs.length() * 8
-  for p in encoded {
+  for p in pairs {
     size += p.0.length() + p.1.length() + 2
   }
   let buf = FixedArray::make(size, b'\x00')
   write_u32_le(buf, 0, pairs.length())
   let mut data = 4 + pairs.length() * 8
-  for i, p in encoded {
+  for i, p in pairs {
     let (k, v) = p
     write_u32_le(buf, 4 + i * 8, k.length())
     write_u32_le(buf, 8 + i * 8, v.length())
@@ -46,10 +53,24 @@ pub fn serialize_map(pairs : Array[(String, String)]) -> Bytes {
 
 ///|
 /// Parse the proxy-wasm map wire format. Malformed input raises
-/// `HostError(_, ParseFailure)` instead of reading out of bounds.
+/// `HostError(_, ParseFailure)` instead of reading out of bounds. Bytes that
+/// are not valid UTF-8 are replaced with U+FFFD; use `deserialize_map_bytes`
+/// to keep them.
 pub fn deserialize_map(
   bytes : Bytes,
 ) -> Array[(String, String)] raise HostError {
+  let out = []
+  for p in deserialize_map_bytes(bytes) {
+    out.push((@utf8.decode_lossy(p.0), @utf8.decode_lossy(p.1)))
+  }
+  out
+}
+
+///|
+/// Like `deserialize_map`, but keeps names and values as raw bytes.
+pub fn deserialize_map_bytes(
+  bytes : Bytes,
+) -> Array[(Bytes, Bytes)] raise HostError {
   let out = []
   if bytes.length() == 0 {
     return out
@@ -71,9 +92,9 @@ pub fn deserialize_map(
       vlen > bytes.length() - p - klen - 2 {
       raise HostError("map: pair \{i} out of bounds", ParseFailure)
     }
-    let k = @utf8.decode_lossy(bytes[p:p + klen])
+    let k = bytes[p:p + klen].to_owned()
     p += klen + 1
-    let v = @utf8.decode_lossy(bytes[p:p + vlen])
+    let v = bytes[p:p + vlen].to_owned()
     p += vlen + 1
     out.push((k, v))
   }

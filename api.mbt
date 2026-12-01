@@ -237,6 +237,46 @@ pub fn get_header(kind : MapType, name : String) -> String? raise HostError {
 }
 
 ///|
+/// Like `get_header`, but returns the value exactly as the host holds it.
+/// Header values may contain bytes that are not UTF-8 (`obs-text` in
+/// RFC 9110); `get_header` replaces those with U+FFFD.
+pub fn get_header_bytes(
+  kind : MapType,
+  name : String,
+) -> Bytes? raise HostError {
+  let (st, data) = host().get_map_value(kind, name)
+  match st {
+    Ok => Some(data)
+    NotFound => None
+    _ => raise HostError("get_header_bytes", st)
+  }
+}
+
+///|
+/// Like `get_header_map`, but keeps names and values as raw bytes, so a
+/// map read here and written back with `set_header_map_bytes` is unchanged.
+pub fn get_header_map_bytes(
+  kind : MapType,
+) -> Array[(Bytes, Bytes)] raise HostError {
+  let (st, data) = host().get_map_pairs(kind)
+  match st {
+    Ok => deserialize_map_bytes(data)
+    NotFound => []
+    _ => raise HostError("get_header_map_bytes", st)
+  }
+}
+
+///|
+/// Like `set_header_map`, but writes names and values as raw bytes.
+pub fn set_header_map_bytes(
+  kind : MapType,
+  pairs : Array[(Bytes, Bytes)],
+) -> Unit raise HostError {
+  let data = serialize_map_bytes(pairs)
+  check("set_header_map_bytes", host().set_map_pairs(kind, data))
+}
+
+///|
 /// Set a header, replacing any existing values.
 pub fn replace_header(
   kind : MapType,
