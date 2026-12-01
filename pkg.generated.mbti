@@ -271,7 +271,7 @@ pub(all) struct HttpCallResponse {
 }
 pub fn HttpCallResponse::header(Self, String) -> String?
 
-#derive(Compare, Eq, @debug.Debug)
+#derive(Eq, @debug.Debug)
 pub(all) enum LogLevel {
   Trace
   Debug
