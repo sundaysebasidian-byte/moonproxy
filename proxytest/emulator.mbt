@@ -330,7 +330,7 @@ fn HostEmulator::replay(
   for h in held {
     match h {
       Data(b, e) => {
-        data.write_bytes(b)
+        data.write_bytesview(b)
         eos = e
         has_data = true
       }
@@ -449,8 +449,8 @@ fn concat(a : Bytes, b : Bytes) -> Bytes {
     return a
   }
   let buf = Buffer()
-  buf.write_bytes(a)
-  buf.write_bytes(b)
+  buf.write_bytesview(a)
+  buf.write_bytesview(b)
   buf.to_bytes()
 }
 

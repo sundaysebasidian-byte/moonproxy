@@ -113,7 +113,7 @@ pub fn serialize_path(path : Array[String]) -> Bytes {
     if i > 0 {
       buf.write_byte(b'\x00')
     }
-    buf.write_bytes(@utf8.encode(seg))
+    buf.write_bytesview(@utf8.encode(seg))
   }
   buf.to_bytes()
 }

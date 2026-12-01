@@ -98,7 +98,7 @@ pub fn Action::to_int(self : Action) -> Int32 {
 }
 
 ///|
-#derive(Debug, Eq, Compare)
+#derive(Debug, Eq)
 pub(all) enum LogLevel {
   Trace
   Debug
@@ -118,6 +118,14 @@ pub fn LogLevel::to_int(self : LogLevel) -> Int32 {
     Error => 4
     Critical => 5
   }
+}
+
+///|
+/// Order levels from `Trace` (lowest) to `Critical`: negative, zero or
+/// positive like `compare` on integers. A plain method rather than a derived
+/// `Compare`, whose operator methods differ between toolchain versions.
+pub fn LogLevel::compare(self : LogLevel, other : LogLevel) -> Int32 {
+  self.to_int() - other.to_int()
 }
 
 ///|
@@ -295,9 +303,6 @@ pub extend LogLevel with Debug::{to_repr}
 
 ///|
 pub extend LogLevel with Eq::{equal, not_equal}
-
-///|
-pub extend LogLevel with Compare::{compare}
 
 ///|
 pub extend LogLevel with Show::{output, to_string}

@@ -12,9 +12,10 @@
   truncation, and corrupted input.
 - `docs/api.md`: table mapping each proxy-wasm host call and callback to the
   moonproxy function and the Rust SDK function.
-- `LogLevel` no longer re-exports `op_lt` / `op_le` / `op_gt` / `op_ge`, which
-  the current core library deprecates; use `compare` (or the comparison
-  operators inside this module's own packages).
+- `LogLevel` gets a plain `compare` method instead of a derived `Compare`,
+  so it builds without deprecation warnings on both the pinned toolchain and
+  the latest one (which deprecates `Compare::op_lt` and friends). Buffer
+  writes use `write_bytesview`, as the latest core library asks.
 
 ## 0.1.0
 
