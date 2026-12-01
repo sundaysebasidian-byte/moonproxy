@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.1
+
+- Byte-exact header API: `get_header_bytes`, `get_header_map_bytes`,
+  `set_header_map_bytes`, plus `serialize_map_bytes` / `deserialize_map_bytes`.
+  Header values may contain obs-text (RFC 9110), which the text API decodes
+  to U+FFFD; the new functions keep the original bytes.
+- The header map decoder now requires the NUL after every name and value,
+  like proxy-wasm-cpp-host, and reports `ParseFailure` otherwise.
+- Seeded randomized tests for the header map codec: round trips, every
+  truncation, and corrupted input.
+- `docs/api.md`: table mapping each proxy-wasm host call and callback to the
+  moonproxy function and the Rust SDK function.
+
 ## 0.1.0
 
 First release.
