@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Match HTTP callout response header names case-insensitively and keep the
   first match. Malformed response status values are reported as unknown.
@@ -17,8 +17,6 @@
   runs, clean up only the current invocation's Envoy container, and check
   SSE flushing and TCP relay without depending on scheduling or packet
   boundaries.
-
-## 0.1.1
 
 - Byte-exact header API: `get_header_bytes`, `get_header_map_bytes`,
   `set_header_map_bytes`, plus `serialize_map_bytes` / `deserialize_map_bytes`.
