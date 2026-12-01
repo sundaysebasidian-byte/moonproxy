@@ -1,4 +1,5 @@
 import {
   "sundaysebasidian-byte/moonproxy",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/deque",
 }

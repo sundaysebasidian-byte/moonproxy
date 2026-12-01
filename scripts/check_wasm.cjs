@@ -91,7 +91,17 @@ function parse(buf) {
 function main() {
   const file = process.argv[2];
   const allowWasi = process.argv.includes('--allow-wasi');
-  const m = parse(fs.readFileSync(file));
+  if (!file || file.startsWith('--') ||
+      process.argv.slice(3).some(arg => arg !== '--allow-wasi')) {
+    console.error('Usage: node scripts/check_wasm.cjs plugin.wasm [--allow-wasi]');
+    process.exit(2);
+  }
+  const bytes = fs.readFileSync(file);
+  if (!WebAssembly.validate(bytes)) {
+    console.error(`${file}: not a valid WebAssembly module`);
+    process.exit(1);
+  }
+  const m = parse(bytes);
   const errors = [];
   const I32 = 0x7f;
   const byName = new Map(m.exports.map(e => [e.name, e]));
@@ -106,8 +116,8 @@ function main() {
   const mem = byName.get('memory');
   if (!mem || mem.kind !== 2) errors.push('linear memory is not exported as "memory"');
   for (const i of m.imports) {
-    const fromEnv = i.module === 'env' && i.name.startsWith('proxy_');
-    const wasi = allowWasi && i.module.startsWith('wasi_snapshot_preview1');
+    const fromEnv = i.module === 'env' && i.kind === 0 && i.name.startsWith('proxy_');
+    const wasi = allowWasi && i.module === 'wasi_snapshot_preview1' && i.kind === 0;
     if (!fromEnv && !wasi) errors.push(`unexpected import ${i.module}.${i.name}`);
   }
   const hostcalls = m.imports.filter(i => i.module === 'env').map(i => i.name);

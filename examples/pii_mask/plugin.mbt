@@ -43,7 +43,7 @@ impl @moonproxy.RootContext for MaskRoot with fn error_policy(_) {
 
 ///|
 impl @moonproxy.RootContext for MaskRoot with fn new_http_context(self, _) {
-  Some(MaskStream::{ root: self, active: false, events: false, })
+  Some(MaskStream::{ root: self, active: false, events: false, counted: false, })
 }
 
 ///|
@@ -51,6 +51,7 @@ priv struct MaskStream {
   root : MaskRoot
   mut active : Bool
   mut events : Bool
+  mut counted : Bool
 }
 
 ///|
@@ -159,8 +160,9 @@ fn MaskStream::mask_buffer(self : MaskStream, body : Bytes) -> Unit raise {
   let masked = mask_pii_bytes(body)
   if masked != body {
     @moonproxy.replace_response_body(masked)
-    if self.root.masked is Some(m) {
+    if !self.counted && self.root.masked is Some(m) {
       m.increment()
+      self.counted = true
     }
   }
 }

@@ -265,6 +265,8 @@ test "callout: pause, answer, resume the issuing stream" {
   inspect(emu.call_on_request_headers(a, [(":path", "/a")]), content="Pause")
   inspect(emu.call_on_request_headers(b, [(":path", "/b")]), content="Pause")
   let calls = emu.http_calls()
+  calls[0].headers.clear()
+  assert_eq(emu.http_calls()[0].headers.length(), 3)
   inspect(calls.length(), content="2")
   inspect(calls[0].upstream, content="authz")
   inspect(@moonproxy.pending_callouts(), content="2")
@@ -836,4 +838,140 @@ test "raw header API reads and writes the same pairs as the text API" {
       #|[(":path", "/"), ("x-name", "v1"), ("x-added", "1")]
     ),
   )
+}
+
+///|
+struct RejectedVM {
+  configured : Ref[Bool]
+}
+
+///|
+impl @moonproxy.RootContext for RejectedVM with fn on_vm_start(_, _) {
+  false
+}
+
+///|
+impl @moonproxy.RootContext for RejectedVM with fn on_plugin_start(self, _) {
+  self.configured.val = true
+  true
+}
+
+///|
+test "rejected VM never configures its plugin" {
+  let configured = Ref(false)
+  @moonproxy.set_root_context(fn(_) { RejectedVM::{ configured, } })
+  let emu = @proxytest.HostEmulator::new()
+  assert_false(emu.start())
+  assert_false(configured.val)
+}
+
+///|
+test "reset during a body callback stops the current and future frames" {
+  let replies = Ref(0)
+  let emu = install(fn(_) {
+    Fn::new(
+      req_body=fn(_, _) raise {
+        @moonproxy.reset_http_stream()
+        Continue
+      },
+      resp_headers=fn() {
+        replies.val += 1
+        Continue
+      },
+    )
+  })
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [])
+  let _ = emu.call_on_request_body(id, b"unused")
+  assert_eq(emu.forwarded_request_body(id), b"")
+  assert_eq(emu.call_on_response_headers(id, [(":status", "200")]), Pause)
+  assert_eq(emu.call_on_response_body(id, b"unused"), Pause)
+  assert_eq(emu.call_on_response_trailers(id, []), Pause)
+  assert_eq(replies.val, 0)
+  assert_eq(emu.forwarded_response_body(id), b"")
+}
+
+///|
+struct TrailerPause {}
+
+///|
+impl @moonproxy.HttpContext for TrailerPause with fn on_request_trailers(_, _) {
+  Pause
+}
+
+///|
+impl @moonproxy.HttpContext for TrailerPause with fn on_response_trailers(_, _) {
+  Pause
+}
+
+///|
+test "paused trailers are writable until resume in either direction" {
+  let emu = install(fn(_) { TrailerPause::{ } })
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [])
+  assert_eq(emu.call_on_request_trailers(id, [("x-end", "a")]), Pause)
+  assert_true(emu.is_request_paused(id))
+  @moonproxy.replace_request_trailer("x-end", "b")
+  @moonproxy.resume_http_request()
+  assert_false(emu.is_request_paused(id))
+  let request_closed = try {
+    @moonproxy.replace_request_trailer("x-end", "c")
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(request_closed)
+  let _ = emu.call_on_response_headers(id, [(":status", "200")])
+  assert_eq(emu.call_on_response_trailers(id, [("x-end", "a")]), Pause)
+  @moonproxy.replace_response_trailer("x-end", "b")
+  @moonproxy.resume_http_response()
+  let response_closed = try {
+    @moonproxy.replace_response_trailer("x-end", "c")
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(response_closed)
+}
+
+///|
+test "inspection results cannot change what the host observed" {
+  let emu = install(fn(_) {
+    Fn::new(req_headers=fn() raise {
+      @moonproxy.send_http_response(200, [("x-local", "stored")], b"ok")
+      Pause
+    })
+  })
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [("x-request", "stored")])
+  emu.request_headers(id).clear()
+  assert_eq(emu.request_headers(id).length(), 1)
+  let count = emu.response_headers(id).length()
+  emu.response_headers(id).clear()
+  assert_eq(emu.response_headers(id).length(), count)
+  emu.local_response(id).unwrap().headers.clear()
+  assert_eq(emu.local_response(id).unwrap().headers.length(), 1)
+}
+
+///|
+test "a long FIFO remains ordered through interleaved drains and refills" {
+  let _ = install(fn(_) { Fn::new() })
+  let q = @moonproxy.register_shared_queue("fifo")
+  for i in 0..<2048 {
+    @moonproxy.enqueue_shared_queue(q, @utf8.encode(i.to_string()))
+  }
+  for i in 0..<2048 {
+    assert_eq(
+      @moonproxy.dequeue_shared_queue(q),
+      Some(@utf8.encode(i.to_string())),
+    )
+    @moonproxy.enqueue_shared_queue(q, @utf8.encode((i + 2048).to_string()))
+  }
+  for i in 2048..<4096 {
+    assert_eq(
+      @moonproxy.dequeue_shared_queue(q),
+      Some(@utf8.encode(i.to_string())),
+    )
+  }
+  assert_eq(@moonproxy.dequeue_shared_queue(q), None)
 }

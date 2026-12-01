@@ -51,3 +51,12 @@ test "invalid configuration stops the plugin" {
     inspect(emu.start(), content="false")
   }
 }
+
+///|
+test "a quota configuration must be an object, not a bare byte limit" {
+  for cfg in [b"1024", b"[1024]", b"null"] {
+    let emu = @proxytest.HostEmulator::new(plugin_config=cfg)
+    assert_false(emu.start())
+  }
+  assert_true(@proxytest.HostEmulator::new(plugin_config=b"{}").start())
+}

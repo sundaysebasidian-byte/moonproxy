@@ -41,3 +41,14 @@ test "invalid configuration is rejected" {
   let emu = @proxytest.HostEmulator::new(plugin_config=b"{not json")
   inspect(emu.start(), content="false")
 }
+
+///|
+test "header configuration errors do not silently select a default" {
+  for
+    cfg in [
+      b"[]", b"{\"header\":13}", b"{\"value\":false}", b"{\"header\":\"\"}",
+    ] {
+    let emu = @proxytest.HostEmulator::new(plugin_config=cfg)
+    assert_false(emu.start())
+  }
+}

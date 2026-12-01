@@ -37,14 +37,18 @@ priv struct AuthzConfig {
 ///|
 fn strings(v : Json?) -> Array[String] {
   match v {
-    Some(Array(items)) =>
-      items.filter_map(fn(j) {
-        if j is String(s) {
-          Some(s.to_lower())
-        } else {
-          None
+    Some(Array(items)) => {
+      let names = []
+      for item in items {
+        if item is String(s) {
+          let name = s.to_lower()
+          if !names.contains(name) {
+            names.push(name)
+          }
         }
-      })
+      }
+      names
+    }
     _ => []
   }
 }
@@ -56,10 +60,11 @@ fn parse_config(text : String) -> AuthzConfig? {
     return None
   }
   let str = fn(k, d) { if o.get(k) is Some(String(s)) { s } else { d } }
-  let timeout = if o.get("timeout_ms") is Some(Number(n, ..)) && n > 0.0 {
-    n.to_int()
-  } else {
-    1000
+  let timeout = match o.get("timeout_ms") {
+    None => 1000
+    Some(Number(n, ..)) if n >= 1.0 && n <= 2147483647.0 && n == n.floor() =>
+      n.to_int()
+    _ => return None
   }
   Some({
     cluster,
@@ -84,7 +89,9 @@ priv struct AuthzRoot {
 impl @moonproxy.RootContext for AuthzRoot with fn on_plugin_start(self, _) {
   let text = @utf8.decode_lossy(@moonproxy.get_plugin_configuration())
   guard parse_config(text) is Some(c) else {
-    @moonproxy.log_error("ext_authz: configuration needs a \"cluster\" string")
+    @moonproxy.log_error(
+      "ext_authz: check cluster and timeout_ms (positive whole milliseconds)",
+    )
     return false
   }
   self.config = Some(c)

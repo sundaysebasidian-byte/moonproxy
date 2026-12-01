@@ -279,7 +279,7 @@ impl @moonproxy.Host for HostEmulator with fn register_shared_queue(self, name) 
     None => {
       let id = self.queue_ids.length() + 1
       self.queue_ids[name] = id
-      self.queues[id] = []
+      self.queues[id] = @deque.Deque([])
       (Ok, id)
     }
   }
@@ -304,7 +304,7 @@ impl @moonproxy.Host for HostEmulator with fn enqueue_shared_queue(
   data,
 ) {
   guard self.queues.get(id) is Some(q) else { return NotFound }
-  q.push(data)
+  q.push_back(data)
   self.ready_queues.push(id)
   Ok
 }
@@ -312,10 +312,10 @@ impl @moonproxy.Host for HostEmulator with fn enqueue_shared_queue(
 ///|
 impl @moonproxy.Host for HostEmulator with fn dequeue_shared_queue(self, id) {
   guard self.queues.get(id) is Some(q) else { return (NotFound, b"") }
-  if q.is_empty() {
-    return (Empty, b"")
+  match q.pop_front() {
+    Some(data) => (Ok, data)
+    None => (Empty, b"")
   }
-  (Ok, q.remove(0))
 }
 
 ///|
@@ -330,6 +330,7 @@ impl @moonproxy.Host for HostEmulator with fn continue_stream(self, kind) {
       if s.request_paused {
         s.request_paused = false
         s.req_headers = Closed
+        s.req_trailers = Closed
         self.flush(s, HttpRequestBody)
       }
       s.request_resumes += 1
@@ -342,6 +343,7 @@ impl @moonproxy.Host for HostEmulator with fn continue_stream(self, kind) {
       if s.response_paused {
         s.response_paused = false
         s.resp_headers = Closed
+        s.resp_trailers = Closed
         self.flush(s, HttpResponseBody)
       }
       s.response_resumes += 1

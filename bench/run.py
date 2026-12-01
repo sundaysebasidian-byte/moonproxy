@@ -21,7 +21,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "e2e"))
 import envoy_config as ec  # noqa: E402
-from run import IMAGE, wait_ready  # noqa: E402
+from run import IMAGE, wait_ready, stop_container  # noqa: E402
 
 CONFIG = {"header": "x-powered-by", "value": "bench"}
 DURATION = os.environ.get("BENCH_DURATION", "10s")
@@ -33,6 +33,16 @@ def wrk(port):
     out = subprocess.run(
         ["wrk", "-t2", f"-c{CONNECTIONS}", f"-d{DURATION}", "--latency", f"http://127.0.0.1:{port}/hello"],
         capture_output=True, text=True, check=True).stdout
+    return parse_wrk(out)
+
+
+def parse_wrk(out):
+    # wrk can exit successfully even if most requests time out.
+    errors = re.search(r"Socket errors:([^\n]+)", out)
+    if errors and any(int(n) for n in re.findall(r"\d+", errors.group(1))):
+        raise ValueError(errors.group(0).strip())
+    if not re.search(r"^\s*[1-9]\d* requests in ", out, re.M):
+        raise ValueError("wrk reported no completed requests")
     rps = float(re.search(r"Requests/sec:\s+([\d.]+)", out).group(1))
     lat = {p: re.search(rf"^\s+{p}%\s+(\S+)", out, re.M).group(1) for p in ("50", "99")}
     errors = re.search(r"Non-2xx or 3xx responses: (\d+)", out)
@@ -53,14 +63,13 @@ def main():
     with open(os.path.join(work, "envoy.json"), "w") as f:
         json.dump(ec.bootstrap(listeners), f)
     envoy = subprocess.Popen(
-        ["docker", "run", "--rm", "--name", "moonproxy-bench", "--network", "host",
+        ["docker", "run", "--rm", "--cidfile", os.path.join(work, "cid"), "--network", "host",
          "-v", f"{work}:/w:ro", IMAGE, "envoy", "-c", "/w/envoy.json", "--concurrency", "2",
          "--component-log-level", "wasm:warn"],
         stdout=subprocess.DEVNULL, stderr=open(os.path.join(work, "envoy.log"), "w"))
     results = {name: [] for name, _, _ in cases}
     try:
-        if not wait_ready():
-            subprocess.run(["docker", "stop", "-t", "2", "moonproxy-bench"], capture_output=True)
+        if not wait_ready(envoy):
             sys.exit("envoy did not start:\n" + open(os.path.join(work, "envoy.log")).read()[-3000:])
         for name, port, _ in cases:
             subprocess.run(["wrk", "-t2", "-c8", "-d3s", f"http://127.0.0.1:{port}/hello"],
@@ -71,8 +80,7 @@ def main():
                 results[name].append(wrk(port))
                 time.sleep(1)
     finally:
-        subprocess.run(["docker", "stop", "-t", "2", "moonproxy-bench"], capture_output=True)
-        envoy.wait(timeout=30)
+        stop_container(work, envoy)
 
     def ms(v):
         m = re.match(r"([\d.]+)(us|ms|s)", v)

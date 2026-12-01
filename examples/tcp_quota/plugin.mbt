@@ -21,25 +21,32 @@ priv struct QuotaRoot {
 ///|
 impl @moonproxy.RootContext for QuotaRoot with fn on_plugin_start(self, _) {
   let text = @utf8.decode_lossy(@moonproxy.get_plugin_configuration())
-  if text != "" {
+  let limit = if text != "" {
     let cfg = @json.parse(text) catch {
       _ => {
         @moonproxy.log_error("tcp_quota: configuration is not valid JSON")
         return false
       }
     }
+    guard cfg is Object(_) else {
+      @moonproxy.log_error("tcp_quota: expected a configuration object")
+      return false
+    }
     match cfg {
       { "max_bytes": Number(n, ..), .. } if n >= 0.0 && n == n.floor() =>
-        self.max_bytes = n.to_int64()
+        n.to_int64()
       { "max_bytes": _, .. } => {
         // A typo such as "1048576" (a string) must not silently mean
         // "no limit".
         @moonproxy.log_error("tcp_quota: max_bytes must be a whole number >= 0")
         return false
       }
-      _ => ()
+      _ => 0L
     }
+  } else {
+    0L
   }
+  self.max_bytes = limit
   self.rx = Some(@moonproxy.Metric::counter("tcp_quota.rx_bytes"))
   self.tx = Some(@moonproxy.Metric::counter("tcp_quota.tx_bytes"))
   self.closed = Some(@moonproxy.Metric::counter("tcp_quota.closed"))
