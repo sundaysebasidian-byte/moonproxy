@@ -1,0 +1,16 @@
+moonproxy
+Licensed under the Apache License, Version 2.0; see LICENSE.
+
+This source distribution implements the Proxy-Wasm ABI 0.2.1
+(https://github.com/proxy-wasm/spec) and tests interoperability with Envoy
+(https://github.com/envoyproxy/envoy). References to those projects do not
+imply affiliation or endorsement.
+
+MoonBit core is supplied by the MoonBit SDK, not vendored in this source
+archive. The optional comparison benchmark uses crates resolved by Cargo
+from bench/rust_headers/Cargo.lock; the crate sources and benchmark binaries
+are not redistributed here. The Envoy image is pulled separately.
+
+This notice covers the source archive only. Before redistributing compiled
+Wasm or other binaries as a separate asset, determine which third-party
+components were included and ship their applicable licenses and notices.

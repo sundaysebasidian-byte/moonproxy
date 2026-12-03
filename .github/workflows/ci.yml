@@ -44,6 +44,15 @@ jobs:
           git add -A -N
           git diff --no-color --exit-code
 
+      - name: Verify the source archive through a downstream consumer
+        if: matrix.sdk == 'pinned'
+        run: |
+          moon package
+          archive=$(find _build/publish -maxdepth 1 -name '*.zip')
+          test -n "$archive"
+          python3 scripts/check_source_archive.py "$archive"
+          python3 scripts/smoke_package.py "$archive"
+
   wasm:
     name: build plugins and check the ABI (moon ${{ matrix.sdk }})
     runs-on: ubuntu-24.04

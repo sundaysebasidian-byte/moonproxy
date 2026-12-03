@@ -47,3 +47,15 @@
 | rate_limit：IPv6 按完整地址区分 | 一个 /64 内换地址就拿到新桶 | 白盒 “IPv6 clients are grouped by /64” |
 | tcp_quota：关闭后暂停的数据恢复时被重复计数；`max_bytes` 写成小数或负数被接受 | 统计偏大；配置错误不报 | 单测 “invalid configuration stops the plugin” 及关闭后计数的检查 |
 | 模拟宿主：直接回复之后请求 body 仍交给插件和上游 | 与 Envoy 不一致，被拒请求的 body 在单测里像是被转发了 | 单测 “request data after a local response reaches neither the plugin nor the upstream” |
+
+## 0.1.2 的分轮验收
+
+| 改进 | 可复验的差异 |
+|---|---|
+| HTTP callout 重复响应头 | 新测试保留顺序、空值和 Cookie 内的逗号，并区分 trailer；原有首值接口不变。 |
+| 模拟宿主的本地响应 | 过滤器把状态改成 202 后，旧模拟器仍报 200；新模拟器同步状态，缺失或无效值保留原状态。 |
+| HTTP 响应头示例的日志 | 同一个请求仍完整转发；日志只保留方法和路径，并保留路径内的编码字符。 |
+| 源码归档的分发合规 | 老归档缺少 NOTICE；新归档校验必备文件、归档范围与 Git 文件逐字节一致。 |
+| 包外消费 | 从归档重建独立模块，跑示例测试并构建可检查 ABI 的 Wasm，不依赖开发工作区。 |
+
+月度验收和季度评选是两件事。以上是可查证的项目证据，不是评委打分。

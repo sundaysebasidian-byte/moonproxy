@@ -975,3 +975,49 @@ test "a long FIFO remains ordered through interleaved drains and refills" {
   }
   assert_eq(@moonproxy.dequeue_shared_queue(q), None)
 }
+
+///|
+test "local reply exposes the outgoing status after the response filter rewrites it" {
+  let emu = install(fn(_) {
+    Fn::new(
+      req_headers=fn() raise {
+        @moonproxy.send_http_response(200, [], b"queued")
+        Pause
+      },
+      resp_headers=fn() raise {
+        @moonproxy.replace_response_header(":status", "202")
+        Continue
+      },
+    )
+  })
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [])
+  guard emu.local_response(id) is Some(reply) else { fail("missing reply") }
+  inspect(reply.status_code, content="202")
+  inspect(@utf8.decode_lossy(reply.body), content="queued")
+}
+
+///|
+test "local reply keeps its status if the response map status is missing or invalid" {
+  for status in [None, Some("+20"), Some("999")] {
+    let emu = install(fn(_) {
+      Fn::new(
+        req_headers=fn() raise {
+          @moonproxy.send_http_response(200, [], b"queued")
+          Pause
+        },
+        resp_headers=fn() raise {
+          match status {
+            Some(value) => @moonproxy.replace_response_header(":status", value)
+            None => @moonproxy.remove_response_header(":status")
+          }
+          Continue
+        },
+      )
+    })
+    let id = emu.init_http()
+    let _ = emu.call_on_request_headers(id, [])
+    guard emu.local_response(id) is Some(reply) else { fail("missing reply") }
+    assert_eq(reply.status_code, 200)
+  }
+}

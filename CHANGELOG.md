@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2
+
+- Read all values of a repeated HTTP callout response header with
+  `HttpCallResponse::header_values`, without changing the first-match API.
+- Make the emulator report the final status of a rewritten local response.
+- Omit query strings from the response-header example's request log without
+  modifying the request forwarded upstream.
+- Verify the source archive's license, notice and exact tracked contents.
+- Build a separate consumer from the archive, run its plugin tests, and
+  verify the resulting Wasm ABI in the pinned-toolchain job.
+
 ## 0.1.1
 
 - Match HTTP callout response header names case-insensitively and keep the

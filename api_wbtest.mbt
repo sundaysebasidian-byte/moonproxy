@@ -51,3 +51,22 @@ test "property path components cannot contain their on-wire separator" {
   assert_bad_argument(() => ignore(get_property(path)))
   assert_bad_argument(() => set_property(path, b"x"))
 }
+
+///|
+test "callout repeated headers preserve field order, boundaries and empty values" {
+  let response : HttpCallResponse = {
+    status_code: 200,
+    headers: [
+      ("Set-Cookie", "session=a; Expires=Wed, 21 Oct 2026 07:28:00 GMT"),
+      ("X-Trace", ""),
+      ("set-cookie", "theme=dark"),
+    ],
+    body: b"",
+    trailers: [("Set-Cookie", "not-a-response-header")],
+  }
+  assert_eq(response.header_values("SET-COOKIE"), [
+    "session=a; Expires=Wed, 21 Oct 2026 07:28:00 GMT", "theme=dark",
+  ])
+  assert_eq(response.header_values("x-trace"), [""])
+  assert_eq(response.header_values("absent"), [])
+}

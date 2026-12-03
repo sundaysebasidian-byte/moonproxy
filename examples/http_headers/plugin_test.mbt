@@ -52,3 +52,17 @@ test "header configuration errors do not silently select a default" {
     assert_false(emu.start())
   }
 }
+
+///|
+test "request logging omits the query but preserves the request target" {
+  let emu = @proxytest.HostEmulator::new()
+  assert_true(emu.start())
+  let id = emu.init_http()
+  let target = "/reports/a%3Fb?search=example&cursor=123"
+  inspect(
+    emu.call_on_request_headers(id, [(":method", "GET"), (":path", target)]),
+    content="Continue",
+  )
+  debug_inspect(emu.logs(level=Info), content="[\"GET /reports/a%3Fb\"]")
+  assert_true(emu.request_headers(id).contains((":path", target)))
+}

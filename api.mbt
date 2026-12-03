@@ -514,6 +514,23 @@ pub fn HttpCallResponse::header(
 }
 
 ///|
+/// All matching response header values in wire order, without joining or
+/// splitting values on commas. Use this for repeated fields such as Set-Cookie.
+/// Returns an empty array when the field is absent.
+pub fn HttpCallResponse::header_values(
+  self : HttpCallResponse,
+  name : String,
+) -> Array[String] {
+  let values = []
+  for pair in self.headers {
+    if pair.0.equal_ignore_ascii_case(name) {
+      values.push(pair.1)
+    }
+  }
+  values
+}
+
+///|
 fn parse_status(s : String) -> Int32 {
   guard s.length() == 3 else { return 0 }
   let mut n = 0

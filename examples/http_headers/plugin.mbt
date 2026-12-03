@@ -1,5 +1,5 @@
 ///|
-/// Smallest useful plugin: tag every response and log the request line.
+/// Smallest useful plugin: tag every response and log only the method and path (never the query string).
 ///
 /// Plugin configuration (optional): `{"header": "x-powered-by", "value": "moonbit"}`
 
@@ -53,7 +53,11 @@ impl @moonproxy.HttpContext for HeadersStream with fn on_request_headers(
 ) {
   let verb = @moonproxy.get_request_header(":method").unwrap_or("-")
   let path = @moonproxy.get_request_header(":path").unwrap_or("-")
-  @moonproxy.log_info("\{verb} \{path}")
+  let route = match path.split_once("?") {
+    Some((base, _)) => base
+    None => path.clamped_view()
+  }
+  @moonproxy.log_info("\{verb} \{route}")
   Continue
 }
 
