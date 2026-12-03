@@ -90,11 +90,25 @@ def stats():
         return out
 
 
-def test_http_headers():
+def test_http_headers(log_path):
     port = PLUGINS["http_headers"][0]
     status, headers, body = request(port, "/hello")
     check("http_headers: request passes", status == 200 and body == b"hello", status)
     check("http_headers: response header set", headers.get("x-powered-by") == "moonproxy-e2e", headers)
+
+
+    target = "/header-log-fixture?cursor=sample-page"
+    status, _, body = request(port, target)
+    check("http_headers: upstream receives original query", status == 200 and json.loads(body)["path"] == target, status)
+    # Match only this request's plugin log, not unrelated Envoy diagnostics.
+    for _ in range(20):
+        lines = [line for line in log_path.read_text(errors="replace").splitlines()
+                 if "GET /header-log-fixture" in line]
+        if lines:
+            break
+        time.sleep(0.05)
+    check("http_headers: plugin logs path without query",
+          bool(lines) and all(line.rstrip().endswith("GET /header-log-fixture") for line in lines), lines)
 
 
 def test_api_key_auth():
@@ -288,7 +302,7 @@ def main():
             check("envoy started with all plugins loaded", False)
         else:
             check("envoy started with all plugins loaded", True)
-            for t in (test_http_headers, test_api_key_auth, test_rate_limit, test_pii_mask,
+            for t in (lambda: test_http_headers(Path(work, "envoy.log")), test_api_key_auth, test_rate_limit, test_pii_mask,
                       test_ext_authz, test_ext_authz_body, test_ext_authz_fail_open, test_ai_guard,
                       test_tcp_quota, test_minimal, test_metrics):
                 try:
