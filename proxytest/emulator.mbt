@@ -397,11 +397,35 @@ fn HostEmulator::deliver_local_responses(self : HostEmulator) -> Unit {
     )
     s.forwarded[HttpResponseBody] = final_body
     s.buffers[HttpResponseBody] = b""
-    let final_headers = s.maps
-      .get(HttpResponseHeaders)
-      .unwrap_or([])
-      .filter(fn(kv) { kv.0 != ":status" && kv.0 != "content-length" })
-    s.local_response = Some({ ..r, headers: final_headers, body: final_body, })
+    let outgoing = s.maps.get(HttpResponseHeaders).unwrap_or([])
+    let mut status_code = r.status_code
+    for header in outgoing {
+      if header.0 == ":status" {
+        if header.1.length() == 3 {
+          let mut code = 0
+          for c in header.1 {
+            if c < '0' || c > '9' {
+              code = 0
+              break
+            }
+            code = code * 10 + (c.to_int() - '0'.to_int())
+          }
+          if code >= 100 && code <= 599 {
+            status_code = code
+          }
+        }
+        break
+      }
+    }
+    let final_headers = outgoing.filter(fn(kv) {
+      kv.0 != ":status" && kv.0 != "content-length"
+    })
+    s.local_response = Some({
+      ..r,
+      status_code,
+      headers: final_headers,
+      body: final_body,
+    })
   }
 }
 
