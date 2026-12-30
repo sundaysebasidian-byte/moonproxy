@@ -82,8 +82,8 @@ def tcp_listener(name, port, wasm_path, config):
     }
 
 
-def cluster(name, port):
-    return {
+def cluster(name, port, http2=False):
+    config = {
         "name": name,
         "type": "STATIC",
         "connect_timeout": "1s",
@@ -91,6 +91,14 @@ def cluster(name, port):
             "endpoint": {"address": {"socket_address": {"address": "127.0.0.1", "port_value": port}}},
         }]}]},
     }
+    if http2:  # gRPC upstreams
+        config["typed_extension_protocol_options"] = {
+            "envoy.extensions.upstreams.http.v3.HttpProtocolOptions": {
+                "@type": "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
+                "explicit_http_config": {"http2_protocol_options": {}},
+            },
+        }
+    return config
 
 
 def bootstrap(listeners):
@@ -100,6 +108,6 @@ def bootstrap(listeners):
             "listeners": listeners,
             # authz_down points at a port nobody listens on (fail-open test).
             "clusters": [cluster("echo", 8081), cluster("authz", 8082), cluster("tcp_echo", 8083),
-                         cluster("authz_down", 8089)],
+                         cluster("authz_down", 8089), cluster("health", 8084, http2=True)],
         },
     }

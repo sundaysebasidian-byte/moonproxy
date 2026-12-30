@@ -3,6 +3,7 @@
 inside a real Envoy (docker, 4 worker threads) against loopback backends.
 
 Usage: python3 e2e/run.py <dir with <plugin>.wasm files> [--image IMAGE]
+Needs docker and the Python package `grpcio` (for the gRPC backend).
 """
 import argparse
 import concurrent.futures
@@ -17,6 +18,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 sys.path.insert(0, os.path.dirname(__file__))
 import backends  # noqa: E402
@@ -36,11 +38,14 @@ PLUGINS = {
     "ai_guard": (10006, {"allowed_models": ["gpt-4o-mini"], "deny_words": ["internal-only"],
                          "max_tokens": 256}),
     "minimal": (10008, {}),
+    "grpc_health": (10010, {"cluster": "health", "service": "shop", "retry_ms": 200}),
+    "deflate": (10011, {}),
 }
 TCP_PORT = 10007
 # A second ext_authz instance whose auth cluster is down, with fail_open.
 AUTHZ_OPEN_PORT = 10009
 
+HEALTH = backends.Health()
 RESULTS = []
 
 
@@ -246,6 +251,62 @@ def test_ai_guard():
         check(f"ai_guard: {path} is checked", status == 400 and b"policy_violation" in body, (status, body))
 
 
+def eventually(cond, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_grpc_health():
+    port = PLUGINS["grpc_health"][0]
+
+    # Every one of the 4 workers watches on its own, and which worker takes a
+    # new connection is up to the kernel: ask over many connections.
+    def all_answer(want):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+            return set(pool.map(lambda _: request(port, "/g")[0], range(48))) == {want}
+
+    check("grpc_health: Watch reports SERVING, traffic flows", eventually(lambda: all_answer(200)))
+    HEALTH.set("NOT_SERVING")
+    check("grpc_health: a status pushed on the open stream turns traffic away",
+          eventually(lambda: all_answer(503)))
+    status, _, body = request(port, "/healthz")
+    check("grpc_health: unary Check sees NOT_SERVING",
+          status == 503 and json.loads(body) == {"status": "NOT_SERVING"}, (status, body))
+    HEALTH.set("SERVING")
+    check("grpc_health: traffic comes back", eventually(lambda: all_answer(200)))
+    status, _, body = request(port, "/healthz")
+    check("grpc_health: unary Check sees SERVING",
+          status == 200 and json.loads(body) == {"status": "SERVING"}, (status, body))
+    before = HEALTH.watches
+    HEALTH.drop_watches()
+    check("grpc_health: streams the server aborted are opened again",
+          eventually(lambda: HEALTH.watches >= before + 4) and eventually(lambda: all_answer(200)),
+          (before, HEALTH.watches))
+    # Last: with the server gone the call must fail cleanly, not hang.
+    HEALTH.server.stop(None).wait()
+    status, _, body = request(port, "/healthz")
+    check("grpc_health: unreachable backend is a 502 with the gRPC status",
+          status == 502 and json.loads(body).get("grpc_status") == 14, (status, body))
+
+
+def test_deflate():
+    port = PLUGINS["deflate"][0]
+    status, headers, body = request(port, "/hello", headers={"accept-encoding": "deflate"})
+    check("deflate: body compressed by Envoy's foreign function",
+          status == 200 and headers.get("content-encoding") == "deflate" and
+          zlib.decompress(body) == b"hello", (status, headers, body))
+    status, headers, body = request(port, "/hello", headers={"accept-encoding": "identity"})
+    check("deflate: other clients get the original",
+          status == 200 and "content-encoding" not in headers and body == b"hello", (headers, body))
+    status, headers, body = request(port, "/pii", headers={"accept-encoding": "deflate"})
+    check("deflate: chunked body compressed as one",
+          zlib.decompress(body) == b'{"user":"alice@example.com","tel":"13812345678"}', body)
+
+
 def test_tcp_quota():
     with socket.create_connection(("127.0.0.1", TCP_PORT), timeout=5) as s:
         s.sendall(b"ping")
@@ -287,6 +348,7 @@ def main():
                                       {"cluster": "authz_down", "authority": "authz", "timeout_ms": 500,
                                        "copy_back": ["x-user-id"], "fail_open": True}))
     backends.start()
+    HEALTH.start()
     work = tempfile.mkdtemp()
     os.chmod(work, 0o755)  # Envoy runs as an unprivileged user in the image
     with open(os.path.join(work, "envoy.json"), "w") as f:
@@ -304,13 +366,14 @@ def main():
             check("envoy started with all plugins loaded", True)
             for t in (lambda: test_http_headers(Path(work, "envoy.log")), test_api_key_auth, test_rate_limit, test_pii_mask,
                       test_ext_authz, test_ext_authz_body, test_ext_authz_fail_open, test_ai_guard,
-                      test_tcp_quota, test_minimal, test_metrics):
+                      test_tcp_quota, test_minimal, test_deflate, test_grpc_health, test_metrics):
                 try:
                     t()
                 except Exception as e:  # report and continue with the other plugins
                     check(t.__name__, False, repr(e))
     finally:
         stop_container(work, envoy)
+        HEALTH.server.stop(None)
         log.close()
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")
