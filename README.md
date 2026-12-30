@@ -175,7 +175,7 @@ python3 -m venv .venv && .venv/bin/pip install -r e2e/requirements.txt
 - 只在上面列出的 Envoy、Istio 和 Higress 版本上验证过，模拟宿主的规则以 Envoy 1.34 的源码为准。
 - Higress 没有 TCP 插件。
 - gRPC 消息是原始 protobuf 字节，编解码需要自备；[grpc_health](examples/grpc_health/health.mbt) 里有一个手写的小例子。
-- 每个请求的额外开销约为 Rust SDK 的 1.8 倍，见[基准记录](bench/README.md)。
+- 每个请求的额外开销高于 Rust SDK：基准插件只导出用到的回调、全程用字节接口，约为 1.3 倍；不做这些优化会更高，见[基准](bench/README.md)。
 - 插件里请用 `@moonproxy.log_info` 等函数写日志，Envoy 不提供 `println` 需要的宿主函数。
 
 ## 许可证
