@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.0
+
+Requires moonc 1.0.0-rc3 or later.
+
+- gRPC: `dispatch_grpc_call` for unary calls, `open_grpc_stream` with a
+  `GrpcStreamHandler` for client, server and bidirectional streams. Callbacks
+  run in the stream that made the call and follow `error_policy`, as HTTP
+  callouts do. Calls still in flight are cancelled when their stream ends.
+- Foreign functions: `call_foreign_function` and
+  `RootContext::on_foreign_function`.
+- The emulator covers both: inspect calls and streams, answer them as the
+  server, register host functions.
+- New examples: `grpc_health` turns traffic away while the backend's gRPC
+  health status is not SERVING; `deflate` compresses responses with Envoy's
+  `compress` function. Both run in Envoy in CI.
+- `gen_exports.py` writes `#export_name` attributes and `pkgtype` instead of
+  the deprecated `link.wasm.exports` list.
+- README: a quick start that goes from an empty directory to a plugin
+  answering requests in Envoy, with the configuration to run it.
+
+Upgrading: run `gen_exports.py` again in every plugin package. The
+`BufferType` enum has a new variant, `ForeignFunctionArguments`, so an
+exhaustive `match` on it needs one more case.
+
 ## 0.1.2
 
 - Read all values of a repeated HTTP callout response header with

@@ -23,9 +23,15 @@
 | `proxy_on_request_headers` 等 6 个 HTTP 回调 | `HttpContext::on_request_headers` 等，返回 `Action` | `HttpContext::on_http_request_headers` 等 |
 | `proxy_on_new_connection`、`proxy_on_downstream_data` 等 | `TcpContext::on_new_connection` 等 | `StreamContext::on_new_connection` 等 |
 | `proxy_on_http_call_response` | `dispatch_http_call` 传入的回调 | `Context::on_http_call_response` |
+| `proxy_on_grpc_receive`、`proxy_on_grpc_close`（一元调用） | `dispatch_grpc_call` 传入的回调，成功和失败都到这里 | `Context::on_grpc_call_response` |
+| `proxy_on_grpc_receive_initial_metadata` | `GrpcStreamHandler::on_initial_metadata` | `Context::on_grpc_stream_initial_metadata` |
+| `proxy_on_grpc_receive`（流） | `GrpcStreamHandler::on_message` | `Context::on_grpc_stream_message` |
+| `proxy_on_grpc_receive_trailing_metadata` | `GrpcStreamHandler::on_trailing_metadata` | `Context::on_grpc_stream_trailing_metadata` |
+| `proxy_on_grpc_close`（流） | `GrpcStreamHandler::on_close` | `Context::on_grpc_stream_close` |
+| `proxy_on_foreign_function` | `RootContext::on_foreign_function` | `Context::on_foreign_function` |
 | `proxy_on_log` / `proxy_on_done` / `proxy_on_delete` | `on_log` / `on_done`；删除由 SDK 处理 | `on_log` / `on_done` |
 
-和 Rust SDK 的一个区别：callout 的响应直接交给发起时传入的闭包，不需要按 token 自己分发；回调里抛出的错误按 `RootContext::error_policy`（默认 `FailClosed`）处理。
+和 Rust SDK 的一个区别：HTTP callout 和 gRPC 的响应直接交给发起时传入的闭包，不需要按 token 自己分发；回调里抛出的错误按 `RootContext::error_policy`（默认 `FailOpen`；鉴权类插件应返回 `FailClosed`）处理。
 
 ## Header、trailer 和元数据
 
@@ -62,8 +68,29 @@ header map 在 ABI 上的编码（`serialize_map` / `deserialize_map` 及其 `_b
 | `proxy_close_stream` | `reset_http_stream` / `close_downstream` / `close_upstream` | `reset_http_request` / `close_downstream` / `close_upstream` |
 | `proxy_send_local_response` | `send_http_response(status, headers, body, details?, grpc_status?)` | `send_http_response` |
 | `proxy_http_call` | `dispatch_http_call(upstream, headers, body?, trailers?, timeout_ms?, callback)` | `dispatch_http_call` |
-| `proxy_set_effective_context` | SDK 在 callout 响应回调里自动切回发起请求的流 | `set_effective_context` |
+| `proxy_set_effective_context` | SDK 在 HTTP callout 和 gRPC 回调里自动切回发起请求的流 | `set_effective_context` |
 | `proxy_done` | `done()` | `done` |
+
+## gRPC
+
+| 宿主调用 | moonproxy | Rust SDK |
+|---|---|---|
+| `proxy_grpc_call` | `dispatch_grpc_call(upstream, service, rpc, message, metadata?, timeout_ms?, callback) -> GrpcCall` | `dispatch_grpc_call` |
+| `proxy_grpc_stream` | `open_grpc_stream(upstream, service, rpc, metadata?, handler) -> GrpcStream` | `open_grpc_stream` |
+| `proxy_grpc_send` | `GrpcStream::send(message, end_of_stream?)` | `send_grpc_stream_message` |
+| `proxy_grpc_close` | `GrpcStream::close()` | `close_grpc_stream` |
+| `proxy_grpc_cancel` | `GrpcCall::cancel()`、`GrpcStream::cancel()` | `cancel_grpc_call` / `cancel_grpc_stream` |
+| `proxy_get_status` | 回调里的 `GrpcCallResponse.status_code` / `status_message`、`on_close` 的两个参数 | `get_grpc_status` |
+
+`upstream` 是 Envoy 里的 cluster 名，这个 cluster 要开 HTTP/2。消息是原始 protobuf 字节。请求结束时，它还没完成的 gRPC 调用和流由 SDK 取消；要长期保持的流从 root 的回调（如 `on_tick`）里打开。
+
+## Foreign function
+
+| 宿主调用 | moonproxy | Rust SDK |
+|---|---|---|
+| `proxy_call_foreign_function` | `call_foreign_function(name, arguments) -> Bytes`；宿主没有这个函数时抛 `NotFound` | `call_foreign_function` |
+
+有哪些函数取决于宿主。Envoy 自带 `compress`、`uncompress`、`clear_route_cache` 等，用法见 [examples/deflate](../examples/deflate)。
 
 ## 属性、共享数据、队列
 
@@ -90,7 +117,3 @@ header map 在 ABI 上的编码（`serialize_map` / `deserialize_map` 及其 `_b
 | `proxy_get_log_level` | `log_level()` | `get_log_level` |
 | `proxy_get_current_time_nanoseconds` | `current_time_nanos()` | `get_current_time` |
 | `proxy_set_tick_period_milliseconds` | `set_tick_period_ms(ms)` | `set_tick_period` |
-
-## 未支持
-
-gRPC callout 和 gRPC stream（`proxy_grpc_*`）、`proxy_call_foreign_function`、`proxy_get_status` 目前没有封装，见 README 的“限制与未完成事项”。
