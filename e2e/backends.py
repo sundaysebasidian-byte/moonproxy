@@ -147,11 +147,11 @@ class QuietHTTP(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
-def start():
+def start(host="127.0.0.1"):
     servers = [
-        QuietHTTP(("127.0.0.1", 8081), Echo),
-        QuietHTTP(("127.0.0.1", 8082), Auth),
-        ThreadingTCP(("127.0.0.1", 8083), TcpEcho),
+        QuietHTTP((host, 8081), Echo),
+        QuietHTTP((host, 8082), Auth),
+        ThreadingTCP((host, 8083), TcpEcho),
     ]
     for s in servers:
         s.daemon_threads = True
@@ -207,7 +207,7 @@ class Health:
                 sent = current
                 yield self.STATUS[current]
 
-    def start(self):
+    def start(self, host="127.0.0.1"):
         import concurrent.futures
         import grpc
         self.server = grpc.server(concurrent.futures.ThreadPoolExecutor(max_workers=32))
@@ -216,7 +216,7 @@ class Health:
                 "Check": grpc.unary_unary_rpc_method_handler(self.check),
                 "Watch": grpc.unary_stream_rpc_method_handler(self.watch),
             })])
-        if self.server.add_insecure_port("127.0.0.1:8084") != 8084:
+        if self.server.add_insecure_port(f"{host}:8084") != 8084:
             raise RuntimeError("port 8084 is in use")
         self.server.start()
 

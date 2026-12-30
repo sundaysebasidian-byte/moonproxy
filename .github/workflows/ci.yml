@@ -152,6 +152,53 @@ jobs:
           done
           exit 1
 
+  istio:
+    name: end-to-end in Istio ${{ matrix.istio }}
+    needs: wasm
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        istio: [1.31.6, 1.32.2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugins-pinned
+          path: plugins
+      - name: Install Istio in a kind cluster
+        run: |
+          curl -fsSL "https://github.com/istio/istio/releases/download/${{ matrix.istio }}/istioctl-${{ matrix.istio }}-linux-amd64.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          kind create cluster --wait 120s
+          "$RUNNER_TEMP/istioctl" install -y --set meshConfig.defaultConfig.concurrency=4
+      - name: Install the gRPC test backend
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r e2e/requirements.txt
+      - name: Run every example plugin in the ingress gateway
+        run: '"$RUNNER_TEMP/venv/bin/python" e2e/istio.py plugins'
+
+  higress:
+    name: end-to-end in Higress ${{ matrix.higress }}
+    needs: wasm
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        higress: [2.2.8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugins-pinned
+          path: plugins
+      - name: Install the gRPC test backend
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r e2e/requirements.txt
+      - name: Run the HTTP example plugins in the gateway
+        run: '"$RUNNER_TEMP/venv/bin/python" e2e/higress.py plugins --version ${{ matrix.higress }}'
+
   bench:
     name: benchmark against the Rust SDK
     needs: wasm
