@@ -95,7 +95,7 @@ jobs:
             f=$(find _build target -path "*/release/build/examples/$n/$n.wasm" 2>/dev/null | head -1)
             test -n "$f" || { echo "no module for $n"; exit 1; }
             cp "$f" "plugins/$n.wasm"
-            node scripts/check_wasm.cjs "plugins/$n.wasm"
+            node scripts/check_wasm.cjs "plugins/$n.wasm" --exports "examples/$n/exports.mbt"
           done
       - name: Drive the modules through the raw ABI (JS host, memory checks)
         run: node scripts/ffi_test.cjs plugins

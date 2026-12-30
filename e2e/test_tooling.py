@@ -47,6 +47,71 @@ class ToolTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, check=True,
         )
 
+    def generate(self, *args):
+        return subprocess.run([sys.executable, str(ROOT / "scripts/gen_exports.py"),
+                               *map(str, args)], capture_output=True, text=True)
+
+    def test_callback_list_is_kept_and_can_be_reset(self):
+        def exported():
+            return set(re.findall(r'#export_name\("(\w+)"\)', (pkg / "exports.mbt").read_text()))
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp)
+            (pkg / "moon.pkg").write_text('import { "example/sdk" }\n')
+            self.assertEqual(self.generate(pkg).returncode, 0)
+            everything = exported()
+            self.assertEqual(len(everything), 27)
+            self.assertEqual(self.generate("--callbacks", "on_log,on_request_headers", pkg).returncode, 0)
+            some = {"proxy_abi_version_0_2_1", "proxy_on_memory_allocate", "proxy_on_context_create",
+                    "proxy_on_vm_start", "proxy_on_configure", "proxy_on_delete",
+                    "proxy_on_request_headers", "proxy_on_log"}
+            self.assertEqual(exported(), some)
+            self.assertEqual(self.generate(pkg).returncode, 0)
+            self.assertEqual(exported(), some)
+            self.assertEqual(self.generate("--check", pkg).returncode, 0)
+            self.assertNotEqual(self.generate("--check", "--callbacks", "all", pkg).returncode, 0)
+            self.assertEqual(self.generate("--callbacks", "all", pkg).returncode, 0)
+            self.assertEqual(exported(), everything)
+
+    def test_bad_callback_lists_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp)
+            (pkg / "moon.pkg").write_text('import { "example/sdk" }\n')
+            for args in (["--callbacks", "on_requst_headers", pkg], ["--callbacks", "", pkg],
+                         ["--callbacks", "all,on_log", pkg], ["--callbacks", "on_log"]):
+                p = self.generate(*args)
+                self.assertNotEqual(p.returncode, 0, args)
+                self.assertFalse((pkg / "exports.mbt").exists())
+
+    def test_used_callback_missing_from_the_list_is_refused(self):
+        cases = {
+            "impl @moonproxy.HttpContext for S with fn on_request_body(_, _, _) {\n  Pause\n}": "on_request_body",
+            "impl @moonproxy.HttpContext for S with on_log(_) {\n}": "on_log",
+            "pub impl @moonproxy.TcpContext for\n  S with fn on_downstream_close(_, _) {\n}":
+                "on_downstream_connection_close",
+            "impl @moonproxy.RootContext for R with fn on_plugin_done(_) {\n  true\n}": "on_done",
+            "fn f() -> Unit raise {\n  @moonproxy.dispatch_http_call()\n}": "on_http_call_response",
+            "fn f() -> Unit raise {\n  @moonproxy.open_grpc_stream()\n}": "on_grpc_close",
+        }
+        for code, name in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                pkg = Path(tmp)
+                (pkg / "moon.pkg").write_text('import { "example/sdk" }\n')
+                self.assertEqual(self.generate("--callbacks", "on_request_headers", pkg).returncode, 0)
+                # Implemented later: the saved list no longer covers the plugin.
+                (pkg / "plugin.mbt").write_text(f"///|\n{code}\n")
+                for args in ([pkg], ["--check", pkg]):
+                    p = self.generate(*args)
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertIn(name, p.stderr)
+                self.assertEqual(self.generate("--callbacks", "all", pkg).returncode, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp)
+            (pkg / "moon.pkg").write_text('import { "example/sdk" }\n')
+            for name in ("plugin_test.mbt", "plugin_wbtest.mbt"):
+                (pkg / name).write_text(next(iter(cases)))
+            (pkg / "plugin.mbt").write_text("// impl HttpContext for S with fn on_log\n")
+            self.assertEqual(self.generate("--callbacks", "on_request_headers", pkg).returncode, 0)
+
     def test_incomplete_benchmark_is_not_a_result(self):
         valid = "  50%  2ms\n  99%  5ms\n  100 requests in 1.00s\nRequests/sec: 100.0\n"
         def measure(out):
