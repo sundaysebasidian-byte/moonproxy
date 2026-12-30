@@ -841,6 +841,51 @@ test "raw header API reads and writes the same pairs as the text API" {
 }
 
 ///|
+test "byte versions of log, replace_header and add_header" {
+  let emu = install(fn(_) {
+    Fn::new(req_headers=fn() raise {
+      @moonproxy.log_bytes(Warn, b"\xe4\xb8\xad ok")
+      @moonproxy.log_bytes(Info, b"bad \xff")
+      @moonproxy.replace_header_bytes(HttpRequestHeaders, "x-a", b"new")
+      @moonproxy.add_header_bytes(HttpRequestHeaders, "x-b", b"2")
+      Continue
+    })
+  })
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [
+    ("x-a", "1"),
+    ("x-a", "2"),
+    ("x-b", "1"),
+  ])
+  debug_inspect(
+    emu.request_headers(id),
+    content=(
+      #|[("x-a", "new"), ("x-b", "1"), ("x-b", "2")]
+    ),
+  )
+  assert_eq(emu.logs(level=Info), ["中 ok", "bad \u{fffd}"])
+}
+
+///|
+test "byte versions raise when the host refuses" {
+  let failed = []
+  let emu = install(fn(_) {
+    Fn::new(req_headers=fn() {
+      @moonproxy.replace_header_bytes(HttpCallResponseHeaders, "x", b"1") catch {
+        HostError(op, st) => failed.push((op, st == BadArgument))
+      }
+      @moonproxy.add_header_bytes(HttpCallResponseHeaders, "x", b"1") catch {
+        HostError(op, st) => failed.push((op, st == BadArgument))
+      }
+      Continue
+    })
+  })
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [(":path", "/")])
+  assert_eq(failed, [("replace_header_bytes", true), ("add_header_bytes", true)])
+}
+
+///|
 struct RejectedVM {
   configured : Ref[Bool]
 }

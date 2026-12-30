@@ -20,6 +20,13 @@ pub fn log(level : LogLevel, msg : String) -> Unit {
 }
 
 ///|
+/// Like `log`, but the message is already UTF-8. Cheaper than `log` when it is
+/// put together from values read with `get_header_bytes`.
+pub fn log_bytes(level : LogLevel, msg : Bytes) -> Unit {
+  let _ = host().log_bytes(level, msg)
+}
+
+///|
 pub fn log_trace(msg : String) -> Unit {
   log(Trace, msg)
 }
@@ -294,6 +301,19 @@ pub fn replace_header(
 }
 
 ///|
+/// Like `replace_header`, but writes the value exactly as given.
+pub fn replace_header_bytes(
+  kind : MapType,
+  name : String,
+  value : Bytes,
+) -> Unit raise HostError {
+  check(
+    "replace_header_bytes",
+    host().replace_map_value_bytes(kind, name, value),
+  )
+}
+
+///|
 /// Add a header value, keeping existing ones.
 pub fn add_header(
   kind : MapType,
@@ -301,6 +321,16 @@ pub fn add_header(
   value : String,
 ) -> Unit raise HostError {
   check("add_header", host().add_map_value(kind, name, value))
+}
+
+///|
+/// Like `add_header`, but writes the value exactly as given.
+pub fn add_header_bytes(
+  kind : MapType,
+  name : String,
+  value : Bytes,
+) -> Unit raise HostError {
+  check("add_header_bytes", host().add_map_value_bytes(kind, name, value))
 }
 
 ///|

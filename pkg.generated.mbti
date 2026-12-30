@@ -58,6 +58,8 @@ pub fn abi_on_vm_start(Int32, Int32) -> Int32
 
 pub fn add_header(MapType, String, String) -> Unit raise HostError
 
+pub fn add_header_bytes(MapType, String, Bytes) -> Unit raise HostError
+
 pub fn add_request_header(String, String) -> Unit raise HostError
 
 pub fn add_response_header(String, String) -> Unit raise HostError
@@ -132,6 +134,8 @@ pub fn get_vm_configuration() -> Bytes raise HostError
 
 pub fn log(LogLevel, String) -> Unit
 
+pub fn log_bytes(LogLevel, Bytes) -> Unit
+
 pub fn log_critical(String) -> Unit
 
 pub fn log_debug(String) -> Unit
@@ -169,6 +173,8 @@ pub fn remove_response_header(String) -> Unit raise HostError
 pub fn replace_downstream_data(Bytes) -> Unit raise HostError
 
 pub fn replace_header(MapType, String, String) -> Unit raise HostError
+
+pub fn replace_header_bytes(MapType, String, Bytes) -> Unit raise HostError
 
 pub fn replace_request_body(Bytes) -> Unit raise HostError
 
@@ -465,6 +471,9 @@ pub(open) trait Host {
   fn grpc_cancel(Self, Int32) -> Status = _
   fn get_grpc_status(Self) -> (Status, Int32, Bytes) = _
   fn call_foreign_function(Self, String, Bytes) -> (Status, Bytes) = _
+  fn log_bytes(Self, LogLevel, Bytes) -> Status = _
+  fn replace_map_value_bytes(Self, MapType, String, Bytes) -> Status = _
+  fn add_map_value_bytes(Self, MapType, String, Bytes) -> Status = _
 }
 
 pub(open) trait HttpContext {
