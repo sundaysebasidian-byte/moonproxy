@@ -714,6 +714,23 @@ pub fn dequeue_shared_queue(queue_id : Int32) -> Bytes? raise HostError {
   }
 }
 
+// ---- foreign functions --------------------------------------------------
+
+///|
+/// Call a function the host registered under `name` and return its result.
+/// Raises `HostError(_, NotFound)` when the host has no such function.
+///
+/// Envoy provides, among others, `compress` and `uncompress` (zlib format)
+/// and `clear_route_cache`; other hosts have their own sets.
+pub fn call_foreign_function(
+  name : String,
+  arguments : Bytes,
+) -> Bytes raise HostError {
+  let (st, result) = host().call_foreign_function(name, arguments)
+  check("call_foreign_function", st)
+  result
+}
+
 // ---- lifecycle ----------------------------------------------------------
 
 ///|

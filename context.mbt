@@ -13,6 +13,9 @@ pub(open) trait RootContext {
   fn on_tick(Self) -> Unit raise = _
   /// A shared queue this plugin registered has data.
   fn on_queue_ready(Self, queue_id : Int32) -> Unit raise = _
+  /// The host called into the plugin with `proxy_on_foreign_function`. What
+  /// `function_id` and `arguments` mean is up to the host extension.
+  fn on_foreign_function(Self, function_id : Int32, arguments : Bytes) -> Unit raise = _
   /// The host is shutting the plugin down. Return `false` to delay the
   /// shutdown until `done()` is called.
   fn on_plugin_done(Self) -> Bool raise = _
@@ -59,6 +62,11 @@ impl RootContext with fn on_tick(_) {
 
 ///|
 impl RootContext with fn on_queue_ready(_, _) {
+  ()
+}
+
+///|
+impl RootContext with fn on_foreign_function(_, _, _) {
   ()
 }
 

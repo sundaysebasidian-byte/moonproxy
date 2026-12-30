@@ -151,6 +151,8 @@ pub(all) enum BufferType {
   GrpcReceiveBuffer
   VmConfiguration
   PluginConfiguration
+  /// Arguments of the foreign function call being delivered to the plugin.
+  ForeignFunctionArguments
 }
 
 ///|
@@ -164,6 +166,7 @@ pub fn BufferType::to_int(self : BufferType) -> Int32 {
     GrpcReceiveBuffer => 5
     VmConfiguration => 6
     PluginConfiguration => 7
+    ForeignFunctionArguments => 8
   }
 }
 

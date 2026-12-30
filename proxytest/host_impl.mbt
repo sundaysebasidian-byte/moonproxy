@@ -32,7 +32,12 @@ fn HostEmulator::map_ref(
       }
       Some(if kind == HttpCallResponseHeaders { h } else { t })
     }
-    GrpcReceiveInitialMetadata | GrpcReceiveTrailingMetadata => None
+    GrpcReceiveInitialMetadata | GrpcReceiveTrailingMetadata =>
+      if write {
+        None
+      } else {
+        self.grpc_metadata
+      }
     _ => {
       guard self.current() is Some(s) && s.is_http else { return None }
       match access_of(s, kind) {
@@ -99,7 +104,8 @@ fn HostEmulator::buffer_of(
         Some((_, b, _)) => Some(b)
         None => None
       }
-    GrpcReceiveBuffer => None
+    GrpcReceiveBuffer => self.grpc_message
+    ForeignFunctionArguments => self.foreign_arguments
     _ =>
       match self.current() {
         Some(s) => Some(s.buffers.get(kind).unwrap_or(b""))

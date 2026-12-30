@@ -39,6 +39,57 @@ pub(open) trait Host {
   fn increment_metric(Self, Int32, Int64) -> Status
   fn record_metric(Self, Int32, UInt64) -> Status
   fn get_metric(Self, Int32) -> (Status, UInt64)
+  /// upstream, service, method, metadata, message, timeout in ms -> token
+  fn grpc_call(Self, String, String, String, Bytes, Bytes, Int32) -> (
+    Status,
+    Int32,
+  ) = _
+  /// upstream, service, method, metadata -> token
+  fn grpc_stream(Self, String, String, String, Bytes) -> (Status, Int32) = _
+  fn grpc_send(Self, Int32, Bytes, Bool) -> Status = _
+  fn grpc_close(Self, Int32) -> Status = _
+  fn grpc_cancel(Self, Int32) -> Status = _
+  /// Status code and message of the gRPC call or stream being closed.
+  fn get_grpc_status(Self) -> (Status, Int32, Bytes) = _
+  fn call_foreign_function(Self, String, Bytes) -> (Status, Bytes) = _
+}
+
+// Defaults for hosts without gRPC or foreign functions, so that a custom
+// `Host` written before these calls existed still compiles.
+
+///|
+impl Host with fn grpc_call(_, _, _, _, _, _, _) {
+  (Unimplemented, 0)
+}
+
+///|
+impl Host with fn grpc_stream(_, _, _, _, _) {
+  (Unimplemented, 0)
+}
+
+///|
+impl Host with fn grpc_send(_, _, _, _) {
+  Unimplemented
+}
+
+///|
+impl Host with fn grpc_close(_, _) {
+  Unimplemented
+}
+
+///|
+impl Host with fn grpc_cancel(_, _) {
+  Unimplemented
+}
+
+///|
+impl Host with fn get_grpc_status(_) {
+  (Unimplemented, 0, b"")
+}
+
+///|
+impl Host with fn call_foreign_function(_, _, _) {
+  (Unimplemented, b"")
 }
 
 ///|

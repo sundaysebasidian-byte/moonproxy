@@ -26,11 +26,18 @@ let http_contexts : Map[Int32, &HttpContext] = Map([])
 let tcp_contexts : Map[Int32, &TcpContext] = Map([])
 
 ///|
-priv struct Callout {
+/// The callback that started an asynchronous call: where its answer must be
+/// delivered, and what to do with the paused stream if handling it fails.
+priv struct Origin {
   owner : Int32
   /// Issued while the response was being processed (so a failure must
   /// resume or reset the response, not the request).
   response_phase : Bool
+}
+
+///|
+priv struct Callout {
+  origin : Origin
   callback : (HttpCallResponse?) -> Unit raise
 }
 
@@ -87,6 +94,8 @@ pub fn reset_contexts() -> Unit {
   http_contexts.clear()
   tcp_contexts.clear()
   callouts.clear()
+  grpc_calls.clear()
+  grpc_streams.clear()
   declined.clear()
   active_context.val = 0
   in_response_phase.val = false
@@ -234,6 +243,29 @@ pub fn abi_on_queue_ready(id : Int32, queue_id : Int32) -> Unit {
 }
 
 ///|
+/// `proxy_on_foreign_function`: a host extension calls the plugin, on the
+/// root context or on one of its streams.
+pub fn abi_on_foreign_function(
+  id : Int32,
+  function_id : Int32,
+  data_size : Int32,
+) -> Unit {
+  enter(id)
+  if roots.get(parents.get(id).unwrap_or(id)) is Some(r) {
+    try {
+      let arguments = if data_size > 0 {
+        get_buffer(ForeignFunctionArguments, size=data_size)
+      } else {
+        b""
+      }
+      r.on_foreign_function(function_id, arguments)
+    } catch {
+      e => report(id, "on_foreign_function", e)
+    }
+  }
+}
+
+///|
 /// `proxy_on_done`: a stream finished, or the host wants to shut a root
 /// context down. Envoy calls it after `on_log` for HTTP streams and before
 /// `on_log` for TCP connections.
@@ -286,16 +318,10 @@ pub fn abi_on_delete(id : Int32) -> Unit {
   tcp_contexts.remove(id)
   declined.remove(id)
   parents.remove(id)
+  let is_root = roots.contains(id)
   roots.remove(id)
-  let stale = []
-  for token, c in callouts {
-    if c.owner == id {
-      stale.push(token)
-    }
-  }
-  for token in stale {
-    callouts.remove(token)
-  }
+  callouts.retain(fn(_, c) { c.origin.owner != id })
+  forget_grpc(id, cancel=!is_root)
 }
 
 // ---- HTTP -----------------------------------------------------------------
@@ -479,7 +505,52 @@ pub fn abi_on_upstream_connection_close(id : Int32, peer : Int32) -> Unit {
   }
 }
 
-// ---- HTTP callouts --------------------------------------------------------
+// ---- asynchronous calls ---------------------------------------------------
+
+///|
+fn Origin::current() -> Origin {
+  { owner: active_context.val, response_phase: in_response_phase.val, }
+}
+
+///|
+/// Run `f` as a callback of the context that started the call. The host
+/// reports every answer to the root context `root_id`.
+fn Origin::run(
+  self : Origin,
+  root_id : Int32,
+  what : String,
+  f : () -> Unit raise,
+) -> Unit {
+  let owner = self.owner
+  let is_http = http_contexts.contains(owner)
+  let is_tcp = tcp_contexts.contains(owner)
+  if !(is_http || is_tcp || roots.contains(owner)) {
+    return
+  }
+  // Follow-up calls (resume, send_http_response, header edits) must apply
+  // to the stream that issued the call, not to the root context. If the
+  // host cannot switch, those calls would silently hit the root instead.
+  if owner != root_id && host().set_effective_context(owner) != Ok {
+    log_error("moonproxy: context \{owner} is gone; dropping \{what}")
+    return
+  }
+  enter(owner)
+  in_response_phase.val = self.response_phase
+  f() catch {
+    e => {
+      report(owner, what, e)
+      // The stream is paused waiting for this callback; never leave it
+      // hanging until the proxy's idle timeout.
+      match (policy_of(owner), is_http, is_tcp) {
+        (FailOpen, true, _) => resume_http(self.response_phase)
+        (FailClosed, true, _) => reject_http(self.response_phase)
+        (FailOpen, _, true) => resume_downstream() catch { _ => () }
+        (FailClosed, _, true) => close_tcp()
+        _ => ()
+      }
+    }
+  }
+}
 
 ///|
 pub fn abi_on_http_call_response(
@@ -491,50 +562,16 @@ pub fn abi_on_http_call_response(
 ) -> Unit {
   guard callouts.get(token) is Some(c) else { return }
   callouts.remove(token)
-  let owner = c.owner
-  let is_http = http_contexts.contains(owner)
-  let is_tcp = tcp_contexts.contains(owner)
-  if !(is_http || is_tcp || roots.contains(owner)) {
-    return
-  }
-  // Follow-up calls (resume, send_http_response, header edits) must apply
-  // to the stream that issued the callout, not to the root context. If the
-  // host cannot switch, those calls would silently hit the root instead.
-  if owner != root_id && host().set_effective_context(owner) != Ok {
-    log_error(
-      "moonproxy: context \{owner} is gone; dropping http call response",
-    )
-    return
-  }
-  enter(owner)
-  in_response_phase.val = c.response_phase
-  let fail = fn(what : String, e : Error) {
-    report(owner, what, e)
-    // The stream is paused waiting for this callback; never leave it
-    // hanging until the proxy's idle timeout.
-    match (policy_of(owner), is_http, is_tcp) {
-      (FailOpen, true, _) => resume_http(c.response_phase)
-      (FailClosed, true, _) => reject_http(c.response_phase)
-      (FailOpen, _, true) => resume_downstream() catch { _ => () }
-      (FailClosed, _, true) => close_tcp()
-      _ => ()
+  c.origin.run(root_id, "http call callback", fn() raise {
+    // `None` means the callout failed or timed out. A response that arrived
+    // but cannot be read raises, and the error policy handles it.
+    let response = if num_headers == 0 {
+      None
+    } else {
+      read_http_call_response(body_size, num_trailers)
     }
-  }
-  // `None` means the callout failed or timed out. A response that arrived
-  // but cannot be read is an error, handled by the error policy.
-  let response = if num_headers == 0 {
-    None
-  } else {
-    read_http_call_response(body_size, num_trailers) catch {
-      e => {
-        fail("reading http call response", e)
-        return
-      }
-    }
-  }
-  (c.callback)(response) catch {
-    e => fail("http call callback", e)
-  }
+    (c.callback)(response)
+  })
 }
 
 ///|
@@ -555,11 +592,7 @@ fn register_callout(
   token : Int32,
   callback : (HttpCallResponse?) -> Unit raise,
 ) -> Unit {
-  callouts[token] = {
-    owner: active_context.val,
-    response_phase: in_response_phase.val,
-    callback,
-  }
+  callouts[token] = { origin: Origin::current(), callback, }
 }
 
 ///|
