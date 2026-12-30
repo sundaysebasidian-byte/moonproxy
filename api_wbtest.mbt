@@ -70,3 +70,62 @@ test "callout repeated headers preserve field order, boundaries and empty values
   assert_eq(response.header_values("x-trace"), [""])
   assert_eq(response.header_values("absent"), [])
 }
+
+///|
+test "status codes survive a round trip and keep their names" {
+  let names = []
+  for code in [0, 1, 2, 3, 4, 6, 7, 8, 10, 12, 99] {
+    let status = Status::from_int(code)
+    assert_eq(status.to_int(), code)
+    names.push(status.to_string())
+  }
+  assert_eq(names, [
+    "Ok", "NotFound", "BadArgument", "SerializationFailure", "ParseFailure", "InvalidMemoryAccess",
+    "Empty", "CasMismatch", "InternalFailure", "Unimplemented", "Status(99)",
+  ])
+}
+
+///|
+/// The numbers of the proxy-wasm ABI v0.2.1. A wrong one would only show in a
+/// real proxy.
+test "enum values match the ABI" {
+  let buffers : Array[BufferType] = [
+    HttpRequestBody,
+    HttpResponseBody,
+    DownstreamData,
+    UpstreamData,
+    HttpCallResponseBody,
+    GrpcReceiveBuffer,
+    VmConfiguration,
+    PluginConfiguration,
+    ForeignFunctionArguments,
+  ]
+  for i, b in buffers {
+    assert_eq(b.to_int(), i)
+  }
+  let maps : Array[MapType] = [
+    HttpRequestHeaders,
+    HttpRequestTrailers,
+    HttpResponseHeaders,
+    HttpResponseTrailers,
+    GrpcReceiveInitialMetadata,
+    GrpcReceiveTrailingMetadata,
+    HttpCallResponseHeaders,
+    HttpCallResponseTrailers,
+  ]
+  for i, m in maps {
+    assert_eq(m.to_int(), i)
+  }
+  let streams : Array[StreamType] = [Request, Response, Downstream, Upstream]
+  for i, s in streams {
+    assert_eq(s.to_int(), i)
+  }
+  let metrics : Array[MetricType] = [Counter, Gauge, Histogram]
+  for i, m in metrics {
+    assert_eq(m.to_int(), i)
+  }
+  let peers : Array[PeerType] = [Unknown, Local, Remote]
+  for i, p in peers {
+    assert_eq(PeerType::from_int(i), p)
+  }
+}
