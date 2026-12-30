@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
+
+The SDK itself is unchanged; this release fixes example plugins.
 
 - The example plugins `ai_guard`, `ext_authz`, `api_key_auth` and `rate_limit`
   refuse to start on a setting of the wrong type. Before, `ai_guard` read
