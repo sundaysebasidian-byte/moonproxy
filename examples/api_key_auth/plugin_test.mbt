@@ -74,3 +74,29 @@ test "configuration errors reject the plugin" {
     inspect(emu.start(), content="false")
   }
 }
+
+///|
+test "Higress match rules give a route its own keys" {
+  let emu = @proxytest.HostEmulator::new(
+    plugin_config=b"{\"_rules_\": [{\"_match_route_\": [\"admin\"], \"keys\": {\"k-9\": \"root\"}}]}",
+  )
+  assert_true(emu.start())
+  // No rule and no default: not this plugin's business.
+  let open = emu.init_http()
+  inspect(
+    emu.call_on_request_headers(open, [(":path", "/")]),
+    content="Continue",
+  )
+  emu.set_property(["route_name"], b"admin")
+  let id = emu.init_http()
+  inspect(emu.call_on_request_headers(id, [(":path", "/")]), content="Pause")
+  inspect(emu.local_response(id).unwrap().status_code, content="401")
+  let id = emu.init_http()
+  let _ = emu.call_on_request_headers(id, [("x-api-key", "k-9")])
+  debug_inspect(
+    emu.request_headers(id),
+    content=(
+      #|[("x-consumer", "root")]
+    ),
+  )
+}

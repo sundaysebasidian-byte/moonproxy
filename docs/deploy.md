@@ -53,9 +53,52 @@ spec:
     header: x-powered-by
 ```
 
-- 配置写在 `defaultConfig`，对网关的所有路由生效。
-- `matchRules`（按路由或域名区分配置）不能直接用：Higress 把规则放进插件配置的 `_rules_` 字段，由插件自己匹配，moonproxy 没有实现。
+- `defaultConfig` 对网关的所有路由生效，按路由区分见下一节。
 - `WasmPlugin` 没有 TCP 过滤器类型，`tcp_quota` 这类插件用不了。
+
+### 按路由、域名或服务区分配置
+
+`matchRules` 给一部分请求单独的配置：
+
+```yaml
+spec:
+  defaultConfig:
+    keys: {k-1: alice}
+  matchRules:
+    - ingress: [admin]              # 路由名；不在 higress-system 里的写成 命名空间/名字
+      config:
+        keys: {k-9: root}
+    - domain: ["*.example.com"]     # 通配符只能在开头或结尾
+      config:
+        keys: {k-2: bob}
+    - service: ["orders.static:80"] # 端口可省略
+      config:
+        keys: {k-3: carol}
+```
+
+Higress 只把规则放进插件配置，匹配由插件自己做，所以插件要用 `higress` 包读配置，否则规则不起作用。在 `moon.pkg` 里导入 `sundaysebasidian-byte/moonproxy/higress`，然后：
+
+```moonbit nocheck
+// on_plugin_start：parse_config 把一份 JSON 配置变成插件自己的类型，
+// defaultConfig 和每条规则各调用一次
+self.rules = Some(
+  @higress.Rules::parse(@moonproxy.get_plugin_configuration(), parse_config),
+)
+
+// on_request_headers：没有适用的配置时放行
+guard rules.get() is Some(config) else { return Continue }
+```
+
+完整例子见 [examples/api_key_auth](../examples/api_key_auth/plugin.mbt)。没有规则的普通配置照常可用，同一个插件不用改就能放进 Envoy 和 Istio。
+
+规则的含义和 Higress 的 Go SDK 一致：
+
+- 按书写顺序取第一条匹配的规则；都不匹配时用 `defaultConfig`，没有 `defaultConfig` 就是 `None`。规则的配置不会和 `defaultConfig` 合并。
+- 同一条规则里，`ingress` 和 `service` 要同时满足；`ingress` 和 `domain` 都写时只看 `ingress`；`domain` 和 `service` 都写时只看 `domain`。
+- `domain` 不区分大小写，忽略端口。
+- `configDisable: true` 的规则不会下发，对应的请求会继续匹配后面的规则，直到 `defaultConfig`。
+
+有一处更严格：任何一份配置解析失败，整个插件配置都会被拒绝。Go SDK 在 `defaultConfig` 出错而规则正确时会忽略 `defaultConfig`，鉴权类插件会因此放行本该拦下的请求。
 
 ## 插件调用外部服务
 

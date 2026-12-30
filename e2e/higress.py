@@ -10,7 +10,8 @@ The image keeps its resources as files under /data and picks up changes, so
 the test writes them there.
 
 Higress attaches a WasmPlugin to every route of the gateway, hence one at a
-time. It has no network (TCP) plugins, so tcp_quota is left out.
+time. api_key_auth also runs with `matchRules`, which narrow that down. There
+are no network (TCP) plugins, so tcp_quota is left out.
 """
 import argparse
 import json
@@ -99,6 +100,37 @@ def routing():
                        **{"higress.io/destination": f"{name}.static:80"})
 
 
+def keys(name):
+    return {"keys": {f"k-{name}": name}}
+
+
+MATCH_RULES = [
+    {"ingress": ["authz"], "config": keys("ingress")},
+    {"domain": ["*.rules.test"], "config": keys("domain")},
+    {"service": ["health.static:80"], "config": keys("service")},
+]
+
+
+def test_match_rules(default):
+    """Each rule accepts its own key and no other; `default` is the key for
+    requests no rule matches, None if they need none."""
+    def verdict(host, key):
+        headers = {"host": host, **({"x-api-key": key} if key else {})}
+        body = e2e.request(PORT, "/x", headers=headers)[2]
+        # Some backends answer 403 themselves, so go by the plugin's message.
+        return next((m for m in ("missing api key", "invalid api key") if m.encode() in body), "passed")
+
+    def test():
+        hosts = {"authz.internal": "k-ingress", "a.rules.test": "k-domain", "A.Rules.Test:8080": "k-domain",
+                 "health.internal": "k-service", "rules.test": default}
+        for host, own in hosts.items():
+            for key in (None, "k-ingress", "k-domain", "k-service", "k-default"):
+                want = "passed" if own in (None, key) else "invalid api key" if key else "missing api key"
+                got = verdict(host, key)
+                e2e.check(f"matchRules, default key {default}: {host} with key {key}: {want}", got == want, got)
+    return test
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("wasm_dir")
@@ -114,8 +146,9 @@ def main():
         file.parent.mkdir(exist_ok=True)
         file.write_text(json.dumps(item))  # JSON is YAML
 
-    def with_plugin(name, wasm, config, *tests):
-        """Load the plugin, run the tests, remove it again."""
+    def with_plugin(name, wasm, config, *tests, rules=None):
+        """Load the plugin, run the tests, remove it again. Without `config`
+        it only applies where one of the `matchRules` does."""
         name = name.replace("_", "-")
 
         def loaded():
@@ -125,7 +158,8 @@ def main():
             return f"{NAMESPACE}.{name}" in json.dumps(active)
 
         spec = {"url": f"oci://localhost:{plugin_images.PORT}/{wasm}:e2e", "failStrategy": "FAIL_CLOSE",
-                "defaultConfig": config}
+                **({"defaultConfigDisable": True} if config is None else {"defaultConfig": config}),
+                **({"matchRules": rules} if rules else {})}
         put(resource("WasmPlugin", "extensions.higress.io/v1alpha1", name, spec))
         require(f"{name}: loaded from the registry by Higress", e2e.eventually(loaded, 60))
         time.sleep(1)  # until every worker has switched to that listener
@@ -169,6 +203,9 @@ def main():
         with_plugin("ext_authz_open", "ext_authz",
                     {"cluster": envoy_cluster("authz-down"), "authority": "authz", "timeout_ms": 500,
                      "copy_back": ["x-user-id"], "fail_open": True}, e2e.test_ext_authz_fail_open)
+        with_plugin("rules_with_default", "api_key_auth", keys("default"),
+                    test_match_rules("k-default"), rules=MATCH_RULES)
+        with_plugin("rules_only", "api_key_auth", None, test_match_rules(None), rules=MATCH_RULES)
         for name, checks in tests.items():
             config = e2e.PLUGINS[name][1]
             if "cluster" in config:

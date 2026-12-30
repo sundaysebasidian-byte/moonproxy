@@ -11,41 +11,53 @@
 /// - valid key: the key header is removed (it never reaches the upstream)
 ///   and `x-consumer: <name>` is added.
 ///
+/// In Higress, `matchRules` can give routes, domains or services their own
+/// keys. Without a `defaultConfig` all other requests pass unauthenticated.
+///
 /// The plugin runs with `FailClosed`: if anything unexpected fails, the
 /// request is rejected rather than let through unauthenticated.
 
 ///|
+priv struct AuthConfig {
+  header : String
+  keys : Map[String, String]
+}
+
+///|
 priv struct AuthRoot {
-  mut header : String
-  mut keys : Map[String, String]
+  mut rules : @higress.Rules[AuthConfig]?
   mut allowed : @moonproxy.Metric?
   mut denied : @moonproxy.Metric?
 }
 
 ///|
-impl @moonproxy.RootContext for AuthRoot with fn on_plugin_start(self, _) {
-  let cfg = @json.parse(
-    @utf8.decode_lossy(@moonproxy.get_plugin_configuration()),
-  )
+fn parse_config(cfg : Json) -> AuthConfig raise {
   guard cfg is { "keys": Object(keys), .. } else {
-    @moonproxy.log_error("api_key_auth: configuration needs a \"keys\" object")
-    return false
+    fail("configuration needs a \"keys\" object")
   }
-  // Parse everything first: a rejected reconfiguration must leave the
-  // previous, working key set in place.
   let parsed : Map[String, String] = Map([])
   for key, consumer in keys {
     guard consumer is String(name) else {
-      @moonproxy.log_error("api_key_auth: consumer of a key must be a string")
-      return false
+      fail("consumer of a key must be a string")
     }
     parsed[key] = name
   }
-  self.header = match cfg {
+  let header = match cfg {
     { "header": String(h), .. } if h != "" => h.to_lower()
     _ => "x-api-key"
   }
-  self.keys = parsed
+  { header, keys: parsed, }
+}
+
+///|
+impl @moonproxy.RootContext for AuthRoot with fn on_plugin_start(self, _) {
+  // Parse everything first: a rejected reconfiguration must leave the
+  // previous, working key set in place.
+  let rules = @higress.Rules::parse(
+    @moonproxy.get_plugin_configuration(),
+    parse_config,
+  )
+  self.rules = Some(rules)
   self.allowed = Some(@moonproxy.Metric::counter("api_key_auth.allowed"))
   self.denied = Some(@moonproxy.Metric::counter("api_key_auth.denied"))
   true
@@ -91,17 +103,19 @@ impl @moonproxy.HttpContext for AuthStream with fn on_request_headers(
   _,
 ) {
   let root = self.root
-  guard @moonproxy.get_request_header(root.header) is Some(key) else {
+  guard root.rules is Some(rules) else { fail("not configured") }
+  guard rules.get() is Some(config) else { return Continue }
+  guard @moonproxy.get_request_header(config.header) is Some(key) else {
     bump(root.denied)
     reject(401, "missing api key")
     return Pause
   }
-  guard root.keys.get(key) is Some(consumer) else {
+  guard config.keys.get(key) is Some(consumer) else {
     bump(root.denied)
     reject(403, "invalid api key")
     return Pause
   }
-  @moonproxy.remove_request_header(root.header)
+  @moonproxy.remove_request_header(config.header)
   @moonproxy.replace_request_header("x-consumer", consumer)
   bump(root.allowed)
   Continue
@@ -110,11 +124,6 @@ impl @moonproxy.HttpContext for AuthStream with fn on_request_headers(
 ///|
 fn init {
   @moonproxy.set_root_context(fn(_) {
-    AuthRoot::{
-      header: "x-api-key",
-      keys: Map([]),
-      allowed: None,
-      denied: None,
-    }
+    AuthRoot::{ rules: None, allowed: None, denied: None, }
   })
 }
