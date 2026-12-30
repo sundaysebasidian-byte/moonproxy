@@ -1,6 +1,6 @@
 name = "sundaysebasidian-byte/moonproxy"
 
-version = "0.1.2"
+version = "0.2.0"
 
 license = "Apache-2.0"
 
@@ -11,3 +11,5 @@ repository = "https://github.com/sundaysebasidian-byte/moonproxy"
 description = "proxy-wasm SDK for writing Envoy, Istio and Higress plugins in MoonBit, with an Envoy-faithful host emulator for unit tests"
 
 keywords = [ "proxy-wasm", "envoy", "istio", "wasm", "gateway" ]
+
+preferred_target = "native"

@@ -2,56 +2,67 @@
 // proxy-wasm ABI v0.2.1 entry points; each forwards to the SDK.
 
 ///|
+#export_name("proxy_abi_version_0_2_1")
 pub fn proxy_abi_version_0_2_1() -> Unit {
   ()
 }
 
 ///|
+#export_name("proxy_on_memory_allocate")
 pub fn proxy_on_memory_allocate(size : Int32) -> Int32 {
   @moonproxy.memory_allocate(size)
 }
 
 ///|
+#export_name("proxy_on_context_create")
 pub fn proxy_on_context_create(context_id : Int32, parent_id : Int32) -> Unit {
   @moonproxy.abi_on_context_create(context_id, parent_id)
 }
 
 ///|
+#export_name("proxy_on_vm_start")
 pub fn proxy_on_vm_start(context_id : Int32, config_size : Int32) -> Int32 {
   @moonproxy.abi_on_vm_start(context_id, config_size)
 }
 
 ///|
+#export_name("proxy_on_configure")
 pub fn proxy_on_configure(context_id : Int32, config_size : Int32) -> Int32 {
   @moonproxy.abi_on_configure(context_id, config_size)
 }
 
 ///|
+#export_name("proxy_on_tick")
 pub fn proxy_on_tick(context_id : Int32) -> Unit {
   @moonproxy.abi_on_tick(context_id)
 }
 
 ///|
+#export_name("proxy_on_queue_ready")
 pub fn proxy_on_queue_ready(context_id : Int32, queue_id : Int32) -> Unit {
   @moonproxy.abi_on_queue_ready(context_id, queue_id)
 }
 
 ///|
+#export_name("proxy_on_done")
 pub fn proxy_on_done(context_id : Int32) -> Int32 {
   @moonproxy.abi_on_done(context_id)
 }
 
 ///|
+#export_name("proxy_on_log")
 pub fn proxy_on_log(context_id : Int32) -> Unit {
   @moonproxy.abi_on_log(context_id)
 }
 
 ///|
+#export_name("proxy_on_delete")
 pub fn proxy_on_delete(context_id : Int32) -> Unit {
   @moonproxy.abi_on_delete(context_id)
 }
 
 ///|
+#export_name("proxy_on_request_headers")
 pub fn proxy_on_request_headers(
   context_id : Int32,
   num_headers : Int32,
@@ -61,6 +72,7 @@ pub fn proxy_on_request_headers(
 }
 
 ///|
+#export_name("proxy_on_request_body")
 pub fn proxy_on_request_body(
   context_id : Int32,
   body_size : Int32,
@@ -70,6 +82,7 @@ pub fn proxy_on_request_body(
 }
 
 ///|
+#export_name("proxy_on_request_trailers")
 pub fn proxy_on_request_trailers(
   context_id : Int32,
   num_trailers : Int32,
@@ -78,6 +91,7 @@ pub fn proxy_on_request_trailers(
 }
 
 ///|
+#export_name("proxy_on_response_headers")
 pub fn proxy_on_response_headers(
   context_id : Int32,
   num_headers : Int32,
@@ -87,6 +101,7 @@ pub fn proxy_on_response_headers(
 }
 
 ///|
+#export_name("proxy_on_response_body")
 pub fn proxy_on_response_body(
   context_id : Int32,
   body_size : Int32,
@@ -96,6 +111,7 @@ pub fn proxy_on_response_body(
 }
 
 ///|
+#export_name("proxy_on_response_trailers")
 pub fn proxy_on_response_trailers(
   context_id : Int32,
   num_trailers : Int32,
@@ -104,11 +120,13 @@ pub fn proxy_on_response_trailers(
 }
 
 ///|
+#export_name("proxy_on_new_connection")
 pub fn proxy_on_new_connection(context_id : Int32) -> Int32 {
   @moonproxy.abi_on_new_connection(context_id)
 }
 
 ///|
+#export_name("proxy_on_downstream_data")
 pub fn proxy_on_downstream_data(
   context_id : Int32,
   data_size : Int32,
@@ -118,6 +136,7 @@ pub fn proxy_on_downstream_data(
 }
 
 ///|
+#export_name("proxy_on_downstream_connection_close")
 pub fn proxy_on_downstream_connection_close(
   context_id : Int32,
   peer_type : Int32,
@@ -126,6 +145,7 @@ pub fn proxy_on_downstream_connection_close(
 }
 
 ///|
+#export_name("proxy_on_upstream_data")
 pub fn proxy_on_upstream_data(
   context_id : Int32,
   data_size : Int32,
@@ -135,6 +155,7 @@ pub fn proxy_on_upstream_data(
 }
 
 ///|
+#export_name("proxy_on_upstream_connection_close")
 pub fn proxy_on_upstream_connection_close(
   context_id : Int32,
   peer_type : Int32,
@@ -143,6 +164,7 @@ pub fn proxy_on_upstream_connection_close(
 }
 
 ///|
+#export_name("proxy_on_http_call_response")
 pub fn proxy_on_http_call_response(
   context_id : Int32,
   token : Int32,
@@ -153,4 +175,58 @@ pub fn proxy_on_http_call_response(
   @moonproxy.abi_on_http_call_response(
     context_id, token, num_headers, body_size, num_trailers,
   )
+}
+
+///|
+#export_name("proxy_on_grpc_receive_initial_metadata")
+pub fn proxy_on_grpc_receive_initial_metadata(
+  context_id : Int32,
+  token : Int32,
+  num_elements : Int32,
+) -> Unit {
+  @moonproxy.abi_on_grpc_receive_initial_metadata(
+    context_id, token, num_elements,
+  )
+}
+
+///|
+#export_name("proxy_on_grpc_receive")
+pub fn proxy_on_grpc_receive(
+  context_id : Int32,
+  token : Int32,
+  message_size : Int32,
+) -> Unit {
+  @moonproxy.abi_on_grpc_receive(context_id, token, message_size)
+}
+
+///|
+#export_name("proxy_on_grpc_receive_trailing_metadata")
+pub fn proxy_on_grpc_receive_trailing_metadata(
+  context_id : Int32,
+  token : Int32,
+  num_elements : Int32,
+) -> Unit {
+  @moonproxy.abi_on_grpc_receive_trailing_metadata(
+    context_id, token, num_elements,
+  )
+}
+
+///|
+#export_name("proxy_on_grpc_close")
+pub fn proxy_on_grpc_close(
+  context_id : Int32,
+  token : Int32,
+  status_code : Int32,
+) -> Unit {
+  @moonproxy.abi_on_grpc_close(context_id, token, status_code)
+}
+
+///|
+#export_name("proxy_on_foreign_function")
+pub fn proxy_on_foreign_function(
+  context_id : Int32,
+  function_id : Int32,
+  data_size : Int32,
+) -> Unit {
+  @moonproxy.abi_on_foreign_function(context_id, function_id, data_size)
 }

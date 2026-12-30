@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "sundaysebasidian-byte/moonproxy/examples/pii_mask"
 
 // Values
@@ -19,6 +19,16 @@ pub fn proxy_on_done(Int32) -> Int32
 pub fn proxy_on_downstream_connection_close(Int32, Int32) -> Unit
 
 pub fn proxy_on_downstream_data(Int32, Int32, Int32) -> Int32
+
+pub fn proxy_on_foreign_function(Int32, Int32, Int32) -> Unit
+
+pub fn proxy_on_grpc_close(Int32, Int32, Int32) -> Unit
+
+pub fn proxy_on_grpc_receive(Int32, Int32, Int32) -> Unit
+
+pub fn proxy_on_grpc_receive_initial_metadata(Int32, Int32, Int32) -> Unit
+
+pub fn proxy_on_grpc_receive_trailing_metadata(Int32, Int32, Int32) -> Unit
 
 pub fn proxy_on_http_call_response(Int32, Int32, Int32, Int32, Int32) -> Unit
 

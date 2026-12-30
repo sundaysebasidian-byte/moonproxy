@@ -33,6 +33,11 @@ const EXPORTS = {
   proxy_on_upstream_data: [3, true],
   proxy_on_upstream_connection_close: [2, false],
   proxy_on_http_call_response: [5, false],
+  proxy_on_grpc_receive_initial_metadata: [3, false],
+  proxy_on_grpc_receive: [3, false],
+  proxy_on_grpc_receive_trailing_metadata: [3, false],
+  proxy_on_grpc_close: [3, false],
+  proxy_on_foreign_function: [3, false],
 };
 
 function reader(buf) {
