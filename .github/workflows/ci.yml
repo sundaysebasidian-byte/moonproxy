@@ -106,20 +106,28 @@ jobs:
           retention-days: 3
 
   envoy:
-    name: end-to-end in Envoy (moon ${{ matrix.sdk }})
+    name: end-to-end in Envoy ${{ matrix.envoy }} (moon ${{ matrix.sdk }})
     needs: wasm
     runs-on: ubuntu-24.04
+    env:
+      IMAGE: envoyproxy/envoy:v${{ matrix.envoy }}
     strategy:
       fail-fast: false
       matrix:
-        sdk: [pinned, latest]
+        # 1.34.1 is the version the emulator was modelled on; the others are
+        # the release branches Envoy maintains.
+        envoy: [1.34.1, 1.37.11, 1.38.9, 1.39.6, 1.40.2]
+        sdk: [pinned]
+        include:
+          - { envoy: 1.34.1, sdk: latest }
+          - { envoy: 1.40.2, sdk: latest }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: plugins-${{ matrix.sdk }}
           path: plugins
-      - run: docker pull -q envoyproxy/envoy:v1.34.1
+      - run: docker pull -q "$IMAGE"
       - name: Install the gRPC test backend
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -127,13 +135,13 @@ jobs:
       - name: Test the test tools
         run: '"$RUNNER_TEMP/venv/bin/python" e2e/test_tooling.py'
       - name: Run every example plugin in Envoy
-        run: '"$RUNNER_TEMP/venv/bin/python" e2e/run.py plugins'
+        run: '"$RUNNER_TEMP/venv/bin/python" e2e/run.py plugins --image "$IMAGE"'
       - name: Run the README quick start in Envoy
         run: |
           docker run -d --name quickstart -p 10000:10000 \
             -v "$PWD/plugins/minimal.wasm:/plugin.wasm:ro" \
             -v "$PWD/examples/minimal/envoy.yaml:/envoy.yaml:ro" \
-            envoyproxy/envoy:v1.34.1 envoy -c /envoy.yaml
+            "$IMAGE" envoy -c /envoy.yaml
           trap 'docker logs quickstart; docker rm -f quickstart' EXIT
           for _ in $(seq 60); do curl -s -o /dev/null localhost:10000 && break; sleep 0.5; done
           test "$(curl -s -w ' %{http_code}' localhost:10000)" = 'missing key 401'
