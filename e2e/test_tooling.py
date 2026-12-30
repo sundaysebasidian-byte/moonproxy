@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import plugin_images
 import run as e2e
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,6 +135,17 @@ class ToolTests(unittest.TestCase):
             e2e.stop_container(tmp, process)
             docker.assert_called_once_with(["docker", "stop", "-t", "2", "owned-id"],
                                           capture_output=True)
+
+    def test_image_pull_is_retried_and_gives_up(self):
+        ok, bad = Mock(returncode=0), Mock(returncode=1, stderr="timeout")
+        with patch.object(plugin_images.time, "sleep"), patch("sys.stderr"):
+            with patch.object(plugin_images.subprocess, "run", side_effect=[bad, bad, ok]) as run:
+                plugin_images.pull("some/image")
+                self.assertEqual(run.call_count, 3)
+            with patch.object(plugin_images.subprocess, "run", return_value=bad) as run:
+                with self.assertRaisesRegex(RuntimeError, "some/image"):
+                    plugin_images.pull("some/image", attempts=2)
+                self.assertEqual(run.call_count, 2)
 
     def test_event_two_waits_for_first_consumer(self):
         handler = Mock()

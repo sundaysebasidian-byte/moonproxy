@@ -182,6 +182,7 @@ def main():
         put(item)
     path("WasmPlugin", "").parent.mkdir()  # before the container creates it as root
     subprocess.run(["docker", "rm", "-f", CONTAINER], capture_output=True)
+    plugin_images.pull(f"{IMAGE}:{args.version}")
     sh("docker", "run", "-d", "--name", CONTAINER, "--network", "host", "-v", f"{data}:/data",
        "-e", "MODE=gateway",
        "-e", "GATEWAY_CONCURRENCY=4", "-e", "GATEWAY_COMPONENT_LOG_LEVEL=wasm:info", f"{IMAGE}:{args.version}")
