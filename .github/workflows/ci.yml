@@ -2,22 +2,34 @@ name: CI
 
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
+  # The `latest` jobs follow the newest MoonBit, which changes without a commit
+  # here.
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: check and test (moon ${{ matrix.sdk }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         sdk: [pinned, latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install MoonBit
         run: |
           export MOON_HOME="$RUNNER_TEMP/moon"
@@ -35,6 +47,12 @@ jobs:
       - name: Unit tests (emulator) on wasm-gc, js and native
         run: |
           for t in wasm-gc js native; do moon test --target $t; done
+      - name: Test coverage
+        if: matrix.sdk == 'pinned'
+        run: |
+          moon test --target wasm-gc --enable-coverage
+          { echo '### Test coverage (covered/total)'; echo '```'; moon coverage report -f summary; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          moon coverage clean
       - name: Generated files, formatting and interfaces are up to date
         if: matrix.sdk == 'pinned'
         run: |
@@ -56,8 +74,9 @@ jobs:
   macos:
     name: check and test (macOS, latest moon)
     runs-on: macos-15
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install MoonBit
         run: |
           curl -fsSL --retry 5 https://cli.moonbitlang.com/install/unix.sh | bash
@@ -69,12 +88,13 @@ jobs:
   wasm:
     name: build plugins and check the ABI (moon ${{ matrix.sdk }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         sdk: [pinned, latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install MoonBit
         run: |
           export MOON_HOME="$RUNNER_TEMP/moon"
@@ -99,7 +119,7 @@ jobs:
           done
       - name: Drive the modules through the raw ABI (JS host, memory checks)
         run: node scripts/ffi_test.cjs plugins
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: plugins-${{ matrix.sdk }}
           path: plugins
@@ -109,6 +129,7 @@ jobs:
     name: end-to-end in Envoy ${{ matrix.envoy }} (moon ${{ matrix.sdk }})
     needs: wasm
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       IMAGE: envoyproxy/envoy:v${{ matrix.envoy }}
     strategy:
@@ -122,8 +143,8 @@ jobs:
           - { envoy: 1.34.1, sdk: latest }
           - { envoy: 1.40.2, sdk: latest }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: plugins-${{ matrix.sdk }}
           path: plugins
@@ -156,13 +177,14 @@ jobs:
     name: end-to-end in Istio ${{ matrix.istio }}
     needs: wasm
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         istio: [1.31.6, 1.32.2]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: plugins-pinned
           path: plugins
@@ -182,13 +204,14 @@ jobs:
     name: end-to-end in Higress ${{ matrix.higress }}
     needs: wasm
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         higress: [2.2.8]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: plugins-pinned
           path: plugins
@@ -203,9 +226,10 @@ jobs:
     name: benchmark against the Rust SDK
     needs: wasm
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: plugins-pinned
           path: plugins
