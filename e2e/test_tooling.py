@@ -2,6 +2,7 @@
 from io import BytesIO
 import importlib.util
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -28,6 +29,16 @@ class ToolTests(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             self.assertEqual(pkg.read_bytes(), before)
             self.assertFalse(pkg.with_name("exports.mbt").exists())
+
+    def test_readme_quick_start_is_the_minimal_example(self):
+        def code(text):  # without moonfmt's block markers and doc comments
+            lines = [l for l in text.splitlines() if l.strip() and not l.startswith("///")]
+            return "\n".join(lines)
+        blocks = re.findall(r"```(\w+)\n(.*?)```", (ROOT / "README.md").read_text(), re.S)
+        plugin, test = [body for lang, body in blocks if lang == "moonbit"]
+        minimal = ROOT / "examples/minimal"
+        self.assertEqual(code(plugin), code((minimal / "plugin.mbt").read_text()))
+        self.assertIn(code(test), code((minimal / "plugin_test.mbt").read_text()))
 
     def test_check_can_be_placed_between_packages(self):
         subprocess.run(

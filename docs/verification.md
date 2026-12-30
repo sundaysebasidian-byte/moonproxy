@@ -47,6 +47,11 @@
 | rate_limit：IPv6 按完整地址区分 | 一个 /64 内换地址就拿到新桶 | 白盒 “IPv6 clients are grouped by /64” |
 | tcp_quota：关闭后暂停的数据恢复时被重复计数；`max_bytes` 写成小数或负数被接受 | 统计偏大；配置错误不报 | 单测 “invalid configuration stops the plugin” 及关闭后计数的检查 |
 | 模拟宿主：直接回复之后请求 body 仍交给插件和上游 | 与 Envoy 不一致，被拒请求的 body 在单测里像是被转发了 | 单测 “request data after a local response reaches neither the plugin nor the upstream” |
+| moonc 1.0.0-rc3 弃用 `link.wasm.exports` 并要求声明 `pkgtype` | 升级工具链后 `--deny-warn` 检查失败 | CI 固定版本改为 rc3，并同时跑最新版；`check_wasm.cjs` 核对每个插件的导出和签名 |
+| README 的步骤只有片段，没有人从头跑过 | 照着做会卡在缺少导出或测试目标不对 | `e2e/test_tooling.py` 核对 README 与 `examples/minimal` 的代码一致；CI 用 README 的配置在 Envoy 里跑一遍 |
+| 服务端先关闭 gRPC 流时，Envoy 保留这条流的记录，直到插件也关闭 | 反复重连的长连接流会一直积累内存 | 单测 “a stream the server closes first is released on our side”；e2e “streams the server aborted are opened again” |
+| 请求先于 gRPC 调用结束 | 回调作用在已经不存在的流上 | 单测 “calls in flight are cancelled with their stream” |
+| deflate：宿主没有 `compress` 时响应头已写成 `content-encoding: deflate` | 客户端按压缩格式解原文，得到错误内容 | 单测 “a host without the function resets instead of mislabelling the body” |
 
 ## 0.1.2 的分轮验收
 

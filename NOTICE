@@ -6,6 +6,12 @@ This source distribution implements the Proxy-Wasm ABI 0.2.1
 (https://github.com/envoyproxy/envoy). References to those projects do not
 imply affiliation or endorsement.
 
+The host emulator (proxytest) models rules read from the sources of Envoy
+and proxy-wasm-cpp-host (https://github.com/proxy-wasm/proxy-wasm-cpp-host),
+and docs/api.md maps this API to the Proxy-Wasm Rust SDK
+(https://github.com/proxy-wasm/proxy-wasm-rust-sdk). All three projects are
+licensed under the Apache License, Version 2.0.
+
 MoonBit core is supplied by the MoonBit SDK, not vendored in this source
 archive. The optional comparison benchmark uses crates resolved by Cargo
 from bench/rust_headers/Cargo.lock; the crate sources and benchmark binaries

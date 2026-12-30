@@ -2,7 +2,7 @@
 
 `proxytest.HostEmulator` 在进程内实现 proxy-wasm 宿主的全部 host call，插件不进 Envoy 也能在 `moon test` 里跑完整个请求生命周期。它的目标是**在已建模的规则上和 Envoy 一样拒绝错误用法**，让这类错误在单测里暴露，而不是上线后才发现。它不是 Envoy 的完整替身：下表之外的行为没有建模，最终仍以 CI 里的真实 Envoy 端到端测试为准。
 
-下面每条规则都对照 Envoy 源码（`source/extensions/common/wasm/context.cc`、`source/common/buffer/buffer_impl.cc`）和 proxy-wasm-cpp-host 写成，并有对应单测（`proxytest/emulator_test.mbt`）。
+下面每条规则都对照 Envoy 源码（`source/extensions/common/wasm/context.cc`、`source/common/buffer/buffer_impl.cc`）和 proxy-wasm-cpp-host 写成，并有对应单测（`proxytest/emulator_test.mbt`、`proxytest/grpc_test.mbt`）。
 
 ## Header 和 trailer
 
@@ -55,6 +55,19 @@
 - 回调触发时，宿主把“当前上下文”切回发起 callout 的那个流（`setEffectiveContext`），所以回调里 `resume_http_request` 作用于正确的请求；流已结束的回调会被丢弃。
 - `call_on_http_call_response(token, [], b"")` 模拟超时或连接失败（`num_headers == 0`）。
 
+## gRPC
+
+- `emu.grpc_calls()` / `emu.grpc_streams()` 返回插件发起的调用和流，含目标、metadata、消息和是否已取消；测试用 `call_on_grpc_call_response`、`call_on_grpc_stream_message`、`call_on_grpc_stream_close` 等扮演服务端。
+- `clusters` 里没有的 cluster 返回 `ParseFailure`，与 Envoy 1.34 一致（HTTP callout 返回的是 `BadArgument`）。
+- 回调时宿主切回发起调用的上下文，抛错按 `error_policy` 处理，规则同 HTTP callout。
+- 流结束时，它名下未完成的调用和流被取消；取消之后不再有回调。
+- 服务端先关闭流时，SDK 仍会调一次 `proxy_grpc_close`，否则 Envoy 会一直保留这条流的记录。
+
+## Foreign function
+
+- `define_foreign_function(name, f)` 注册宿主函数，没注册的名字返回 `NotFound`。
+- `call_on_foreign_function` 模拟宿主主动调用插件。
+
 ## Shared data、队列、metrics
 
 - Shared data 的 CAS 规则照 proxy-wasm-cpp-host：`cas != 0` 时必须等于当前版本，否则 `CasMismatch`；每次写入版本号取全局递增计数；新 key 忽略 `cas`。`fail_next_cas(n)` 让接下来 n 次带版本号的写入失败，模拟另一个 worker 抢先写入，用来测试重试和放弃路径。注意新 key 的第一次写入无法做条件写，这是 proxy-wasm 本身的限制。
@@ -63,4 +76,4 @@
 
 ## 不模拟的部分
 
-gRPC callout、foreign function、`proxy_get_status`、跨 VM 隔离（所有上下文共享一个模拟 VM）。这些 SDK 目前也没有暴露。另外没有模拟 Envoy 的缓冲上限（超限回 413 或重置）、vm_config 的 `allow_on_headers_stop_iteration` 开关，以及日志阶段读 trailers 的差异。
+跨 VM 隔离：所有上下文共享一个模拟 VM。也没有模拟 gRPC 超时（测试里直接回一个状态码 4）、Envoy 自带的 foreign function（用 `define_foreign_function` 自己注册）、Envoy 的缓冲上限（超限回 413 或重置）、vm_config 的 `allow_on_headers_stop_iteration` 开关，以及日志阶段读 trailers 的差异。
