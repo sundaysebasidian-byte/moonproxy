@@ -94,7 +94,7 @@ moon test --target native
 moon build --target wasm --release
 ```
 
-`gen_exports.py` 写出 `exports.mbt`（宿主调用的入口）并在 `moon.pkg` 里补上链接设置；升级 SDK 后重新运行一次。单测要写明 `--target native`（或 `wasm-gc`、`js`），因为 `wasm` 产物只能由代理宿主加载。
+`gen_exports.py` 写出 `exports.mbt`（宿主调用的入口）并在 `moon.pkg` 里补上链接设置；升级 SDK 后重新运行一次。上线前可以加 `--callbacks` 只导出用到的回调，减少每个请求的开销，见 [docs/api.md](docs/api.md)。单测要写明 `--target native`（或 `wasm-gc`、`js`），因为 `wasm` 产物只能由代理宿主加载。
 
 **6. 在 Envoy 里运行**
 
@@ -167,6 +167,7 @@ python3 -m venv .venv && .venv/bin/pip install -r e2e/requirements.txt
 - [docs/deploy.md](docs/deploy.md)：在 Istio 和 Higress 里加载插件，用 Higress 的 `matchRules` 按路由区分配置
 - [docs/emulator.md](docs/emulator.md)：模拟宿主建模了哪些 Envoy 规则，哪些没有
 - [docs/verification.md](docs/verification.md)：发现过的问题和守住它们的测试
+- [docs/distribution.md](docs/distribution.md)：源码包里有什么，怎么核对
 - [bench/README.md](bench/README.md)：与 Rust SDK 的性能对比
 - [CHANGELOG.md](CHANGELOG.md)：版本变更与升级说明
 

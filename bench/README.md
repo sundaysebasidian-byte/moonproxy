@@ -4,7 +4,7 @@
 
 [run.py](run.py) 在同一个 Envoy v1.34.1（2 个 worker）里放三个监听器：不加插件、加 MoonBit 版 [http_headers](../examples/http_headers)、加用官方 [proxy-wasm Rust SDK](https://github.com/proxy-wasm/proxy-wasm-rust-sdk) 写的同功能插件（[rust_headers](rust_headers)）。每个请求插件读取方法和路径写日志、给响应加一个配置里指定的 header；Envoy 用 `direct_response` 直接回复，不经过后端。wrk 2 线程 32 连接，每轮 10 秒，三种情况轮换顺序跑 5 轮，取中位数。
 
-提交 7c9d30c 在 GitHub Actions（ubuntu-24.04）上的三次运行，单位 req/s：
+提交 9df8591 的内容在 GitHub Actions（ubuntu-24.04）上的三次运行，单位 req/s：
 
 | 运行 | 无插件 | moonproxy | Rust SDK | 额外开销之比 |
 |---|---:|---:|---:|---:|
