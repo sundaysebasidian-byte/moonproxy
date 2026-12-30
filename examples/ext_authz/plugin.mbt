@@ -35,46 +35,60 @@ priv struct AuthzConfig {
 }
 
 ///|
-fn strings(v : Json?) -> Array[String] {
-  match v {
+/// Header names listed under `key`, lower-cased and without repeats. `None`
+/// if the setting is not a list of names: `"copy_back": "x-user-id"` must not
+/// read as an empty list, which would let a forged `x-user-id` through.
+fn header_names(o : Map[String, Json], key : String) -> Array[String]? {
+  match o.get(key) {
+    None => Some([])
     Some(Array(items)) => {
       let names = []
       for item in items {
-        if item is String(s) {
-          let name = s.to_lower()
-          if !names.contains(name) {
-            names.push(name)
-          }
+        guard item is String(s) && s != "" else { return None }
+        let name = s.to_lower()
+        if !names.contains(name) {
+          names.push(name)
         }
       }
-      names
+      Some(names)
     }
-    _ => []
+    Some(_) => None
   }
 }
 
 ///|
-fn parse_config(text : String) -> AuthzConfig? {
-  let cfg = @json.parse(text) catch { _ => return None }
-  guard cfg is Object(o) && o.get("cluster") is Some(String(cluster)) else {
+fn text(o : Map[String, Json], key : String, default : String) -> String? {
+  match o.get(key) {
+    None => Some(default)
+    Some(String(s)) if s != "" => Some(s)
+    Some(_) => None
+  }
+}
+
+///|
+fn parse_config(raw : String) -> AuthzConfig? {
+  let cfg = @json.parse(raw) catch { _ => return None }
+  guard cfg is Object(o) &&
+    o.get("cluster") is Some(String(cluster)) &&
+    cluster != "" &&
+    text(o, "authority", cluster) is Some(authority) &&
+    text(o, "path", "/") is Some(path) &&
+    header_names(o, "forward") is Some(forward) &&
+    header_names(o, "copy_back") is Some(copy_back) else {
     return None
   }
-  let str = fn(k, d) { if o.get(k) is Some(String(s)) { s } else { d } }
-  let timeout = match o.get("timeout_ms") {
+  let timeout_ms = match o.get("timeout_ms") {
     None => 1000
     Some(Number(n, ..)) if n >= 1.0 && n <= 2147483647.0 && n == n.floor() =>
       n.to_int()
     _ => return None
   }
-  Some({
-    cluster,
-    authority: str("authority", cluster),
-    path: str("path", "/"),
-    timeout_ms: timeout,
-    forward: strings(o.get("forward")),
-    copy_back: strings(o.get("copy_back")),
-    fail_open: o.get("fail_open") is Some(True),
-  })
+  let fail_open = match o.get("fail_open") {
+    None | Some(False) => false
+    Some(True) => true
+    _ => return None
+  }
+  Some({ cluster, authority, path, timeout_ms, forward, copy_back, fail_open, })
 }
 
 ///|
@@ -90,7 +104,7 @@ impl @moonproxy.RootContext for AuthzRoot with fn on_plugin_start(self, _) {
   let text = @utf8.decode_lossy(@moonproxy.get_plugin_configuration())
   guard parse_config(text) is Some(c) else {
     @moonproxy.log_error(
-      "ext_authz: check cluster and timeout_ms (positive whole milliseconds)",
+      "ext_authz: invalid configuration: cluster is required, timeout_ms is whole milliseconds >= 1, forward and copy_back are lists of header names",
     )
     return false
   }

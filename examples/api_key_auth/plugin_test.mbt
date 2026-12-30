@@ -100,3 +100,35 @@ test "Higress match rules give a route its own keys" {
     ),
   )
 }
+
+///|
+test "a mistyped setting stops the plugin instead of being ignored" {
+  for
+    bad in [
+      "{\"keys\":{\"k\":\"alice\"},\"header\":1}", "{\"keys\":{\"\":\"alice\"}}",
+      "{\"keys\":[\"k\"]}", "{\"keys\":{\"k\":1}}", "{}",
+    ] {
+    if @proxytest.HostEmulator::new(plugin_config=@utf8.encode(bad)).start() {
+      fail("accepted \{bad}")
+    }
+  }
+}
+
+///|
+test "the key header can be renamed" {
+  let emu = @proxytest.HostEmulator::new(
+    plugin_config=b"{\"header\":\"X-Token\",\"keys\":{\"k\":\"alice\"}}",
+  )
+  assert_true(emu.start())
+  let id = emu.init_http()
+  inspect(
+    emu.call_on_request_headers(id, [("x-token", "k")]),
+    content="Continue",
+  )
+  debug_inspect(
+    emu.request_headers(id),
+    content=(
+      #|[("x-consumer", "alice")]
+    ),
+  )
+}

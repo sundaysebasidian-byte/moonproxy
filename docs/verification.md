@@ -52,6 +52,8 @@
 | 服务端先关闭 gRPC 流时，Envoy 保留这条流的记录，直到插件也关闭 | 反复重连的长连接流会一直积累内存 | 单测 “a stream the server closes first is released on our side”；e2e “streams the server aborted are opened again” |
 | 请求先于 gRPC 调用结束 | 回调作用在已经不存在的流上 | 单测 “calls in flight are cancelled with their stream” |
 | deflate：宿主没有 `compress` 时响应头已写成 `content-encoding: deflate` | 客户端按压缩格式解原文，得到错误内容 | 单测 “a host without the function resets instead of mislabelling the body” |
+| ai_guard、ext_authz：列表写成字符串时当成空列表 | `"allowed_models": "gpt-4o-mini"` 等于放行所有模型；`"copy_back": "x-user-id"` 等于不删伪造的身份头 | 两个示例的单测 “a mistyped setting stops the plugin instead of being ignored” |
+| api_key_auth、rate_limit：header 名写成别的类型时改用默认值 | 检查了错误的 header，或按错误的维度限流 | api_key_auth 的同名单测；rate_limit 单测 “key_header and hash_seed must be text” |
 
 ## 0.1.2 的分轮验收
 

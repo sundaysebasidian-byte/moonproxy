@@ -37,6 +37,7 @@ fn parse_config(cfg : Json) -> AuthConfig raise {
   }
   let parsed : Map[String, String] = Map([])
   for key, consumer in keys {
+    guard key != "" else { fail("a key must not be empty") }
     guard consumer is String(name) else {
       fail("consumer of a key must be a string")
     }
@@ -44,6 +45,7 @@ fn parse_config(cfg : Json) -> AuthConfig raise {
   }
   let header = match cfg {
     { "header": String(h), .. } if h != "" => h.to_lower()
+    { "header": _, .. } => fail("\"header\" must be a header name")
     _ => "x-api-key"
   }
   { header, keys: parsed, }

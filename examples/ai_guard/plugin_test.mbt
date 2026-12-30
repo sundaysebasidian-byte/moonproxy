@@ -186,3 +186,43 @@ test "n and best_of are limited to max_choices" {
   )
   inspect(emu.local_response(id) is None, content="true")
 }
+
+///|
+/// A list written as a string used to count as an empty list, which turned
+/// the check off.
+test "a mistyped setting stops the plugin instead of being ignored" {
+  let starts = fn(cfg : String) {
+    @proxytest.HostEmulator::new(plugin_config=@utf8.encode(cfg)).start()
+  }
+  for
+    bad in [
+      "{\"allowed_models\":\"gpt-4o-mini\"}", "{\"allowed_models\":[1]}", "{\"deny_words\":\"password\"}",
+      "{\"deny_words\":[\"\"]}", "{\"max_tokens\":\"1024\"}", "{\"max_tokens\":0}",
+      "{\"max_tokens\":1.5}", "{\"max_tokens\":3000000000}", "{\"max_choices\":null}",
+      "{\"paths\":\"/chat/completions\"}", "[]", "{",
+    ] {
+    if starts(bad) {
+      fail("accepted \{bad}")
+    }
+  }
+  for good in ["", "{}", "{\"max_choices\":2,\"paths\":[\"/v1/ask\"]}", policy] {
+    if !starts(good) {
+      fail("rejected \{good}")
+    }
+  }
+}
+
+///|
+test "a checked request without a body is a client error" {
+  let emu = @proxytest.HostEmulator::new(plugin_config=@utf8.encode(policy))
+  assert_true(emu.start())
+  let id = emu.init_http()
+  let action = emu.call_on_request_headers(
+    id,
+    [(":method", "POST"), (":path", "/v1/chat/completions")],
+    end_of_stream=true,
+  )
+  inspect(action, content="Pause")
+  guard emu.local_response(id) is Some(r) else { fail("expected a 400") }
+  inspect(r.status_code, content="400")
+}

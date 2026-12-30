@@ -43,6 +43,11 @@
 /// request headers, and may open the request, before the verdict; a rejected
 /// request is then cancelled upstream with no body ever sent.
 ///
+/// A setting of the wrong type stops the plugin from starting. The check reads
+/// the body as `@json.parse` does: of a repeated key only the last value
+/// counts, and names are case-sensitive. Put it only in front of backends that
+/// read JSON the same way.
+///
 /// Metrics: `ai_guard.allowed`, `ai_guard.blocked`, and the histogram
 /// `ai_guard.prompt_chars`.
 
@@ -56,51 +61,64 @@ priv struct Policy {
 }
 
 ///|
+/// The non-empty strings listed under `key`, `[]` if it is absent. `None`
+/// for anything else: `"allowed_models": "gpt-4o-mini"` must not read as an
+/// empty list, which would allow every model.
+fn string_list(o : Map[String, Json], key : String) -> Array[String]? {
+  match o.get(key) {
+    None => Some([])
+    Some(Array(items)) => {
+      let out = []
+      for item in items {
+        guard item is String(s) && s != "" else { return None }
+        out.push(s)
+      }
+      Some(out)
+    }
+    Some(_) => None
+  }
+}
+
+///|
+/// A whole number from 1 to the Int32 maximum, `default` if it is absent.
+fn positive_int(o : Map[String, Json], key : String, default : Int32) -> Int32? {
+  match o.get(key) {
+    None => Some(default)
+    Some(Number(n, ..)) if n >= 1.0 && n <= 2147483647.0 && n == n.floor() =>
+      Some(n.to_int())
+    Some(_) => None
+  }
+}
+
+///|
 fn parse_policy(text : String) -> Policy? {
   let cfg = @json.parse(if text == "" { "{}" } else { text }) catch {
     _ => return None
   }
-  guard cfg is Object(o) else { return None }
-  let list = fn(k : String, lower : Bool) -> Array[String] {
-    match o.get(k) {
-      Some(Array(xs)) =>
-        xs.filter_map(fn(x) {
-          if x is String(s) {
-            Some(if lower { s.to_lower() } else { s })
-          } else {
-            None
-          }
-        })
-      _ => []
-    }
+  guard cfg is Object(o) &&
+    string_list(o, "allowed_models") is Some(allowed_models) &&
+    string_list(o, "deny_words") is Some(deny_words) &&
+    string_list(o, "paths") is Some(paths) &&
+    positive_int(o, "max_tokens", 4096) is Some(max_tokens) &&
+    positive_int(o, "max_choices", 1) is Some(max_choices) else {
+    return None
   }
-  let max_tokens = if o.get("max_tokens") is Some(Number(n, ..)) && n >= 1.0 {
-    n.to_int()
-  } else {
-    4096
-  }
-  let max_choices = if o.get("max_choices") is Some(Number(n, ..)) && n >= 1.0 {
-    n.to_int()
-  } else {
-    1
-  }
-  let paths = list("paths", true).map(normalize_path)
   Some({
     max_choices,
-    allowed_models: list("allowed_models", false),
-    deny_words: list("deny_words", true),
+    allowed_models,
+    deny_words: deny_words.map(fn(w) { w.to_lower() }),
     max_tokens,
     paths: if paths.is_empty() {
       ["/chat/completions", "/completions", "/responses"]
     } else {
-      paths
+      paths.map(normalize_path)
     },
   })
 }
 
 ///|
 priv enum Verdict {
-  Allow(body~ : String, model~ : String, prompt_chars~ : Int32)
+  Allow(body~ : String, prompt_chars~ : Int32)
   Reject(kind~ : String, reason~ : String)
 }
 
@@ -282,7 +300,7 @@ fn evaluate(
     capped = true
   }
   let out = if capped { req.stringify() } else { body }
-  Allow(body=out, model~, prompt_chars=chars)
+  Allow(body=out, prompt_chars=chars)
 }
 
 ///|
@@ -305,7 +323,9 @@ priv struct GuardRoot {
 impl @moonproxy.RootContext for GuardRoot with fn on_plugin_start(self, _) {
   let text = @utf8.decode_lossy(@moonproxy.get_plugin_configuration())
   guard parse_policy(text) is Some(p) else {
-    @moonproxy.log_error("ai_guard: configuration must be a JSON object")
+    @moonproxy.log_error(
+      "ai_guard: the lists must hold non-empty strings, max_tokens and max_choices whole numbers >= 1",
+    )
     return false
   }
   self.policy = Some(p)
@@ -345,7 +365,9 @@ impl @moonproxy.HttpContext for GuardStream with fn on_request_headers(
   _,
   end_of_stream,
 ) {
-  guard self.root.policy is Some(policy) else { return Continue }
+  guard self.root.policy is Some(policy) else {
+    fail("ai_guard: not configured")
+  }
   let verb = @moonproxy.get_request_header(":method").unwrap_or("")
   let path = normalize_path(
     @moonproxy.get_request_header(":path").unwrap_or(""),
@@ -401,7 +423,9 @@ impl @moonproxy.HttpContext for GuardStream with fn on_request_trailers(self, _)
 ///|
 fn GuardStream::inspect(self : GuardStream) -> @moonproxy.Action raise {
   self.inspecting = false
-  guard self.root.policy is Some(policy) else { return Continue }
+  guard self.root.policy is Some(policy) else {
+    fail("ai_guard: not configured")
+  }
   let body = @utf8.decode_lossy(@moonproxy.get_request_body())
   match evaluate(policy, body, limit_field=self.limit_field) {
     Reject(kind~, reason~) => {
@@ -416,11 +440,10 @@ fn GuardStream::inspect(self : GuardStream) -> @moonproxy.Action raise {
       )
       Pause
     }
-    Allow(body=out, model~, prompt_chars~) => {
+    Allow(body=out, prompt_chars~) => {
       if out != body {
         @moonproxy.replace_request_body(@utf8.encode(out))
       }
-      ignore(model)
       if self.root.allowed is Some(m) {
         m.increment()
       }
