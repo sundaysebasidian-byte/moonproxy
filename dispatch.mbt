@@ -14,16 +14,20 @@ let root_factory : Ref[((Int32) -> &RootContext)?] = { val: None, }
 let roots : Map[Int32, &RootContext] = Map([])
 
 ///|
-/// Child context id -> its root context id. A child exists here from
+/// A child context: an HTTP stream or a TCP connection. It exists from
 /// `proxy_on_context_create`; its HTTP or TCP object is made on the first
 /// callback, because only then is it known which kind of filter runs it.
-let parents : Map[Int32, Int32] = Map([])
+priv struct Stream {
+  root : Int32
+  mut http : &HttpContext?
+  mut tcp : &TcpContext?
+  /// The root declined to create a context (`new_http_context` or
+  /// `new_tcp_context` returned `None`); it is asked once.
+  mut declined : Bool
+}
 
 ///|
-let http_contexts : Map[Int32, &HttpContext] = Map([])
-
-///|
-let tcp_contexts : Map[Int32, &TcpContext] = Map([])
+let streams : Map[Int32, Stream] = Map([])
 
 ///|
 /// The callback that started an asynchronous call: where its answer must be
@@ -58,11 +62,6 @@ let configuring : Ref[Bool] = { val: false, }
 let in_response_phase : Ref[Bool] = { val: false, }
 
 ///|
-/// Child contexts whose root declined to create a context of that kind
-/// (`new_http_context` / `new_tcp_context` returned `None`); asked once.
-let declined : Map[Int32, Bool] = Map([])
-
-///|
 fn report(id : Int32, callback : String, e : Error) -> Unit {
   log_error("moonproxy: \{callback} failed in context \{id}: \{e}")
 }
@@ -90,13 +89,10 @@ pub fn current_context_id() -> Int32 {
 /// a fresh plugin instance; it is never needed inside a real proxy.
 pub fn reset_contexts() -> Unit {
   roots.clear()
-  parents.clear()
-  http_contexts.clear()
-  tcp_contexts.clear()
+  streams.clear()
   callouts.clear()
   grpc_calls.clear()
   grpc_streams.clear()
-  declined.clear()
   active_context.val = 0
   in_response_phase.val = false
 }
@@ -117,9 +113,16 @@ fn bool_to_int(b : Bool) -> Int32 {
 }
 
 ///|
+fn root_id_of(id : Int32) -> Int32 {
+  match streams.get(id) {
+    Some(s) => s.root
+    None => id
+  }
+}
+
+///|
 fn policy_of(id : Int32) -> ErrorPolicy {
-  let root_id = parents.get(id).unwrap_or(id)
-  match roots.get(root_id) {
+  match roots.get(root_id_of(id)) {
     Some(r) => r.error_policy()
     // Unreachable for a live stream (it is only created through its root);
     // err on the safe side.
@@ -129,40 +132,26 @@ fn policy_of(id : Int32) -> ErrorPolicy {
 
 ///|
 fn http_context(id : Int32) -> &HttpContext? {
-  if http_contexts.get(id) is Some(h) {
-    return Some(h)
+  guard streams.get(id) is Some(s) else { return None }
+  if s.http is Some(_) || s.tcp is Some(_) || s.declined {
+    return s.http
   }
-  guard parents.get(id) is Some(root_id) && roots.get(root_id) is Some(root) else {
-    return None
-  }
-  guard !tcp_contexts.contains(id) && !declined.contains(id) else {
-    return None
-  }
-  guard root.new_http_context(id) is Some(h) else {
-    declined[id] = true
-    return None
-  }
-  http_contexts[id] = h
-  Some(h)
+  guard roots.get(s.root) is Some(root) else { return None }
+  s.http = root.new_http_context(id)
+  s.declined = s.http is None
+  s.http
 }
 
 ///|
 fn tcp_context(id : Int32) -> &TcpContext? {
-  if tcp_contexts.get(id) is Some(t) {
-    return Some(t)
+  guard streams.get(id) is Some(s) else { return None }
+  if s.tcp is Some(_) || s.http is Some(_) || s.declined {
+    return s.tcp
   }
-  guard parents.get(id) is Some(root_id) && roots.get(root_id) is Some(root) else {
-    return None
-  }
-  guard !http_contexts.contains(id) && !declined.contains(id) else {
-    return None
-  }
-  guard root.new_tcp_context(id) is Some(t) else {
-    declined[id] = true
-    return None
-  }
-  tcp_contexts[id] = t
-  Some(t)
+  guard roots.get(s.root) is Some(root) else { return None }
+  s.tcp = root.new_tcp_context(id)
+  s.declined = s.tcp is None
+  s.tcp
 }
 
 // ---- root lifecycle -------------------------------------------------------
@@ -180,7 +169,7 @@ pub fn abi_on_context_create(id : Int32, parent : Int32) -> Unit {
         abort("moonproxy: no root context registered; call set_root_context")
     }
   } else if roots.contains(parent) {
-    parents[id] = parent
+    streams[id] = { root: parent, http: None, tcp: None, declined: false, }
   } else {
     log_error("moonproxy: unknown root context \{parent} for context \{id}")
   }
@@ -251,7 +240,7 @@ pub fn abi_on_foreign_function(
   data_size : Int32,
 ) -> Unit {
   enter(id)
-  if roots.get(parents.get(id).unwrap_or(id)) is Some(r) {
+  if roots.get(root_id_of(id)) is Some(r) {
     try {
       let arguments = if data_size > 0 {
         get_buffer(ForeignFunctionArguments, size=data_size)
@@ -281,11 +270,12 @@ pub fn abi_on_done(id : Int32) -> Int32 {
       },
     )
   }
-  if http_contexts.get(id) is Some(h) {
+  guard streams.get(id) is Some(s) else { return 1 }
+  if s.http is Some(h) {
     h.on_done() catch {
       e => report(id, "on_done", e)
     }
-  } else if tcp_contexts.get(id) is Some(t) {
+  } else if s.tcp is Some(t) {
     t.on_done() catch {
       e => report(id, "on_done", e)
     }
@@ -296,7 +286,7 @@ pub fn abi_on_done(id : Int32) -> Int32 {
 ///|
 pub fn abi_on_log(id : Int32) -> Unit {
   enter(id)
-  if tcp_contexts.get(id) is Some(t) {
+  if streams.get(id) is Some({ tcp: Some(t), .. }) {
     t.on_log() catch {
       e => report(id, "on_log", e)
     }
@@ -314,13 +304,13 @@ pub fn abi_on_log(id : Int32) -> Unit {
 /// `proxy_on_delete`: the context is gone; drop everything that refers to it.
 pub fn abi_on_delete(id : Int32) -> Unit {
   enter(id)
-  http_contexts.remove(id)
-  tcp_contexts.remove(id)
-  declined.remove(id)
-  parents.remove(id)
+  streams.remove(id)
   let is_root = roots.contains(id)
   roots.remove(id)
-  callouts.retain(fn(_, c) { c.origin.owner != id })
+  // Both walk a whole map: skip that when nothing is in flight.
+  if !callouts.is_empty() {
+    callouts.retain(fn(_, c) { c.origin.owner != id })
+  }
   forget_grpc(id, cancel=!is_root)
 }
 
@@ -522,8 +512,9 @@ fn Origin::run(
   f : () -> Unit raise,
 ) -> Unit {
   let owner = self.owner
-  let is_http = http_contexts.contains(owner)
-  let is_tcp = tcp_contexts.contains(owner)
+  let stream = streams.get(owner)
+  let is_http = stream is Some({ http: Some(_), .. })
+  let is_tcp = stream is Some({ tcp: Some(_), .. })
   if !(is_http || is_tcp || roots.contains(owner)) {
     return
   }

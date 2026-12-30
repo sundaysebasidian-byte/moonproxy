@@ -187,6 +187,9 @@ pub fn pending_grpc() -> Int32 {
 /// Drop what a deleted context had in flight. The host cancels a root
 /// context's calls itself.
 fn forget_grpc(owner : Int32, cancel~ : Bool) -> Unit {
+  if grpc_calls.is_empty() && grpc_streams.is_empty() {
+    return
+  }
   let tokens = []
   for token, c in grpc_calls {
     if c.origin.owner == owner {
