@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "sundaysebasidian-byte/moonproxy"
 
 import {
@@ -17,6 +17,16 @@ pub fn abi_on_done(Int32) -> Int32
 pub fn abi_on_downstream_connection_close(Int32, Int32) -> Unit
 
 pub fn abi_on_downstream_data(Int32, Int32, Int32) -> Int32
+
+pub fn abi_on_foreign_function(Int32, Int32, Int32) -> Unit
+
+pub fn abi_on_grpc_close(Int32, Int32, Int32) -> Unit
+
+pub fn abi_on_grpc_receive(Int32, Int32, Int32) -> Unit
+
+pub fn abi_on_grpc_receive_initial_metadata(Int32, Int32, Int32) -> Unit
+
+pub fn abi_on_grpc_receive_trailing_metadata(Int32, Int32, Int32) -> Unit
 
 pub fn abi_on_http_call_response(Int32, Int32, Int32, Int32, Int32) -> Unit
 
@@ -56,6 +66,8 @@ pub fn append_request_body(Bytes) -> Unit raise HostError
 
 pub fn append_response_body(Bytes) -> Unit raise HostError
 
+pub fn call_foreign_function(String, Bytes) -> Bytes raise HostError
+
 pub fn close_downstream() -> Unit raise HostError
 
 pub fn close_upstream() -> Unit raise HostError
@@ -69,6 +81,8 @@ pub fn dequeue_shared_queue(Int32) -> Bytes? raise HostError
 pub fn deserialize_map(Bytes) -> Array[(String, String)] raise HostError
 
 pub fn deserialize_map_bytes(Bytes) -> Array[(Bytes, Bytes)] raise HostError
+
+pub fn dispatch_grpc_call(String, String, String, Bytes, metadata? : Array[(String, String)], timeout_ms? : Int32, (GrpcCallResponse) -> Unit raise) -> GrpcCall raise HostError
 
 pub fn dispatch_http_call(String, Array[(String, String)], body? : Bytes, trailers? : Array[(String, String)], timeout_ms? : Int32, (HttpCallResponse?) -> Unit raise) -> Int32 raise HostError
 
@@ -134,7 +148,11 @@ pub fn log_warn(String) -> Unit
 
 pub fn memory_allocate(Int32) -> Int32
 
+pub fn open_grpc_stream(String, String, String, metadata? : Array[(String, String)], &GrpcStreamHandler) -> GrpcStream raise HostError
+
 pub fn pending_callouts() -> Int32
+
+pub fn pending_grpc() -> Int32
 
 pub fn prepend_request_body(Bytes) -> Unit raise HostError
 
@@ -246,6 +264,7 @@ pub(all) enum BufferType {
   GrpcReceiveBuffer
   VmConfiguration
   PluginConfiguration
+  ForeignFunctionArguments
 }
 pub fn BufferType::equal(Self, Self) -> Bool
 pub fn BufferType::hash(Self) -> Int32
@@ -262,6 +281,25 @@ pub(all) enum ErrorPolicy {
 pub fn ErrorPolicy::equal(Self, Self) -> Bool
 pub fn ErrorPolicy::not_equal(Self, Self) -> Bool
 pub fn ErrorPolicy::to_repr(Self) -> @debug.Repr
+
+pub struct GrpcCall {
+  token : Int32
+}
+pub fn GrpcCall::cancel(Self) -> Unit raise HostError
+
+pub(all) struct GrpcCallResponse {
+  status_code : Int32
+  status_message : String
+  message : Bytes
+}
+pub fn GrpcCallResponse::is_ok(Self) -> Bool
+
+pub struct GrpcStream {
+  token : Int32
+}
+pub fn GrpcStream::cancel(Self) -> Unit raise HostError
+pub fn GrpcStream::close(Self) -> Unit raise HostError
+pub fn GrpcStream::send(Self, Bytes, end_of_stream? : Bool) -> Unit raise HostError
 
 pub(all) struct HttpCallResponse {
   status_code : Int32
@@ -382,6 +420,13 @@ pub fn StreamType::to_repr(Self) -> @debug.Repr
 // Type aliases
 
 // Traits
+pub(open) trait GrpcStreamHandler {
+  fn on_initial_metadata(Self, GrpcStream, Array[(String, String)]) -> Unit raise = _
+  fn on_message(Self, GrpcStream, Bytes) -> Unit raise = _
+  fn on_trailing_metadata(Self, GrpcStream, Array[(String, String)]) -> Unit raise = _
+  fn on_close(Self, Int32, String) -> Unit raise = _
+}
+
 pub(open) trait Host {
   fn log(Self, LogLevel, String) -> Status
   fn get_log_level(Self) -> LogLevel
@@ -413,6 +458,13 @@ pub(open) trait Host {
   fn increment_metric(Self, Int32, Int64) -> Status
   fn record_metric(Self, Int32, UInt64) -> Status
   fn get_metric(Self, Int32) -> (Status, UInt64)
+  fn grpc_call(Self, String, String, String, Bytes, Bytes, Int32) -> (Status, Int32) = _
+  fn grpc_stream(Self, String, String, String, Bytes) -> (Status, Int32) = _
+  fn grpc_send(Self, Int32, Bytes, Bool) -> Status = _
+  fn grpc_close(Self, Int32) -> Status = _
+  fn grpc_cancel(Self, Int32) -> Status = _
+  fn get_grpc_status(Self) -> (Status, Int32, Bytes) = _
+  fn call_foreign_function(Self, String, Bytes) -> (Status, Bytes) = _
 }
 
 pub(open) trait HttpContext {
@@ -431,6 +483,7 @@ pub(open) trait RootContext {
   fn on_plugin_start(Self, Int32) -> Bool raise = _
   fn on_tick(Self) -> Unit raise = _
   fn on_queue_ready(Self, Int32) -> Unit raise = _
+  fn on_foreign_function(Self, Int32, Bytes) -> Unit raise = _
   fn on_plugin_done(Self) -> Bool raise = _
   fn new_http_context(Self, Int32) -> &HttpContext? = _
   fn new_tcp_context(Self, Int32) -> &TcpContext? = _

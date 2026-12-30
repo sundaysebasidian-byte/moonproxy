@@ -195,6 +195,66 @@ fn proxy_record_metric(id : Int32, value : UInt64) -> Int32 = "env" "proxy_recor
 ///|
 fn proxy_get_metric(id : Int32, ret : Int32) -> Int32 = "env" "proxy_get_metric"
 
+///|
+fn proxy_grpc_call(
+  uptr : Int32,
+  ulen : Int32,
+  sptr : Int32,
+  slen : Int32,
+  mptr : Int32,
+  mlen : Int32,
+  hptr : Int32,
+  hlen : Int32,
+  bptr : Int32,
+  blen : Int32,
+  timeout : Int32,
+  ret_token : Int32,
+) -> Int32 = "env" "proxy_grpc_call"
+
+///|
+fn proxy_grpc_stream(
+  uptr : Int32,
+  ulen : Int32,
+  sptr : Int32,
+  slen : Int32,
+  mptr : Int32,
+  mlen : Int32,
+  hptr : Int32,
+  hlen : Int32,
+  ret_token : Int32,
+) -> Int32 = "env" "proxy_grpc_stream"
+
+///|
+fn proxy_grpc_send(
+  token : Int32,
+  ptr : Int32,
+  len : Int32,
+  end_stream : Int32,
+) -> Int32 = "env" "proxy_grpc_send"
+
+///|
+fn proxy_grpc_close(token : Int32) -> Int32 = "env" "proxy_grpc_close"
+
+///|
+fn proxy_grpc_cancel(token : Int32) -> Int32 = "env" "proxy_grpc_cancel"
+
+///|
+fn proxy_get_status(
+  ret_code : Int32,
+  ret_ptr : Int32,
+  ret_len : Int32,
+) -> Int32 = "env" "proxy_get_status"
+
+///|
+fn proxy_call_foreign_function(
+  nptr : Int32,
+  nlen : Int32,
+  aptr : Int32,
+  alen : Int32,
+  ret_ptr : Int32,
+  ret_len : Int32,
+) -> Int32 = "env" "proxy_call_foreign_function"
+
 // ---- raw memory helpers -------------------------------------------------
 
 // These helpers follow the MoonBit FFI of wit-bindgen
@@ -280,10 +340,10 @@ fn Ret::slot(self : Ret, i : Int32) -> Int32 {
 }
 
 ///|
-/// Adopt the (data, len) pair the host wrote into slots 0 and 1.
-fn Ret::take_bytes(self : Ret) -> Bytes {
-  let data = load32(self.ptr)
-  let len = load32(self.ptr + 4)
+/// Adopt the (data, len) pair the host wrote into slots `at` and `at + 1`.
+fn Ret::take_bytes(self : Ret, at~ : Int32 = 0) -> Bytes {
+  let data = load32(self.slot(at))
+  let len = load32(self.slot(at + 1))
   if data == 0 {
     b""
   } else {
@@ -601,4 +661,89 @@ impl Host for FfiHost with fn get_metric(_, id) {
   let v = if st == Ok { load64(ret.ptr).reinterpret_as_uint64() } else { 0 }
   ret.free()
   (st, v)
+}
+
+///|
+impl Host for FfiHost with fn grpc_call(
+  _,
+  upstream,
+  service,
+  rpc,
+  metadata,
+  message,
+  timeout,
+) {
+  with_str(upstream, fn(up, ul) {
+    with_str(service, fn(sp, sl) {
+      with_str(rpc, fn(mp, ml) {
+        with_bytes(metadata, fn(hp, hl) {
+          with_bytes(message, fn(bp, bl) {
+            get_id(fn(r) {
+              proxy_grpc_call(
+                up, ul, sp, sl, mp, ml, hp, hl, bp, bl, timeout, r,
+              )
+            })
+          })
+        })
+      })
+    })
+  })
+}
+
+///|
+impl Host for FfiHost with fn grpc_stream(_, upstream, service, rpc, metadata) {
+  with_str(upstream, fn(up, ul) {
+    with_str(service, fn(sp, sl) {
+      with_str(rpc, fn(mp, ml) {
+        with_bytes(metadata, fn(hp, hl) {
+          get_id(fn(r) { proxy_grpc_stream(up, ul, sp, sl, mp, ml, hp, hl, r) })
+        })
+      })
+    })
+  })
+}
+
+///|
+impl Host for FfiHost with fn grpc_send(_, token, message, end_of_stream) {
+  Status::from_int(
+    with_bytes(message, fn(p, l) {
+      proxy_grpc_send(token, p, l, bool_to_int(end_of_stream))
+    }),
+  )
+}
+
+///|
+impl Host for FfiHost with fn grpc_close(_, token) {
+  Status::from_int(proxy_grpc_close(token))
+}
+
+///|
+impl Host for FfiHost with fn grpc_cancel(_, token) {
+  Status::from_int(proxy_grpc_cancel(token))
+}
+
+///|
+impl Host for FfiHost with fn get_grpc_status(_) {
+  let ret = Ret::new()
+  let st = Status::from_int(
+    proxy_get_status(ret.slot(0), ret.slot(1), ret.slot(2)),
+  )
+  let (code, message) = if st == Ok {
+    (load32(ret.slot(0)), ret.take_bytes(at=1))
+  } else {
+    (0, b"")
+  }
+  ret.free()
+  (st, code, message)
+}
+
+///|
+impl Host for FfiHost with fn call_foreign_function(_, name, arguments) {
+  with_str(name, fn(np, nl) {
+    with_bytes(arguments, fn(ap, al) {
+      get_with(fn(ret) {
+        proxy_call_foreign_function(np, nl, ap, al, ret.slot(0), ret.slot(1))
+      })
+    })
+  })
 }

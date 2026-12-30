@@ -34,6 +34,13 @@ struct HostEmulator {
   metric_ids : Map[String, Int32]
   metrics : Array[MetricSlot]
   calls : Map[Int32, HttpCall]
+  grpc_calls : Map[Int32, GrpcCallRecord]
+  grpc_streams : Map[Int32, StreamState]
+  mut grpc_metadata : Array[(String, String)]?
+  mut grpc_message : Bytes?
+  mut grpc_status : (Int32, String)
+  foreign_functions : Map[String, (Bytes) -> (@moonproxy.Status, Bytes)]
+  mut foreign_arguments : Bytes?
   mut next_token : Int32
   mut callout_response : (
     Array[(String, String)],
@@ -151,6 +158,13 @@ pub fn HostEmulator::new(
     metric_ids: Map([]),
     metrics: [],
     calls: Map([]),
+    grpc_calls: Map([]),
+    grpc_streams: Map([]),
+    grpc_metadata: None,
+    grpc_message: None,
+    grpc_status: (0, ""),
+    foreign_functions: Map([]),
+    foreign_arguments: None,
     next_token: 1,
     callout_response: None,
     done_called: false,

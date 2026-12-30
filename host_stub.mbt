@@ -167,3 +167,38 @@ fn default_host() -> &Host {
 pub fn memory_allocate(_size : Int32) -> Int32 {
   no_host("memory_allocate")
 }
+
+///|
+impl Host for NoHost with fn grpc_call(_, _, _, _, _, _, _) {
+  no_host("grpc_call")
+}
+
+///|
+impl Host for NoHost with fn grpc_stream(_, _, _, _, _) {
+  no_host("grpc_stream")
+}
+
+///|
+impl Host for NoHost with fn grpc_send(_, _, _, _) {
+  no_host("grpc_send")
+}
+
+///|
+impl Host for NoHost with fn grpc_close(_, _) {
+  no_host("grpc_close")
+}
+
+///|
+impl Host for NoHost with fn grpc_cancel(_, _) {
+  no_host("grpc_cancel")
+}
+
+///|
+impl Host for NoHost with fn get_grpc_status(_) {
+  no_host("get_grpc_status")
+}
+
+///|
+impl Host for NoHost with fn call_foreign_function(_, _, _) {
+  no_host("call_foreign_function")
+}

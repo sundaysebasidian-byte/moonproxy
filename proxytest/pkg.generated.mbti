@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "sundaysebasidian-byte/moonproxy/proxytest"
 
 import {
@@ -11,9 +11,43 @@ import {
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct GrpcCallRecord {
+  token : Int32
+  upstream : String
+  service : String
+  rpc : String
+  metadata : Array[(String, String)]
+  message : Bytes
+  timeout_ms : Int32
+}
+pub fn GrpcCallRecord::equal(Self, Self) -> Bool
+pub fn GrpcCallRecord::not_equal(Self, Self) -> Bool
+pub fn GrpcCallRecord::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct GrpcStreamRecord {
+  token : Int32
+  upstream : String
+  service : String
+  rpc : String
+  metadata : Array[(String, String)]
+  sent : Array[Bytes]
+  local_closed : Bool
+}
+pub fn GrpcStreamRecord::equal(Self, Self) -> Bool
+pub fn GrpcStreamRecord::not_equal(Self, Self) -> Bool
+pub fn GrpcStreamRecord::to_repr(Self) -> @debug.Repr
+
 type HostEmulator
 pub fn HostEmulator::call_on_downstream_close(Self, Int32, peer? : @moonproxy.PeerType) -> Unit
 pub fn HostEmulator::call_on_downstream_data(Self, Int32, Bytes, end_of_stream? : Bool) -> @moonproxy.Action
+pub fn HostEmulator::call_on_foreign_function(Self, Int32, Bytes) -> Unit
+pub fn HostEmulator::call_on_grpc_call_response(Self, Int32, Bytes, status_code? : Int32, status_message? : String) -> Unit
+pub fn HostEmulator::call_on_grpc_stream_close(Self, Int32, status_code? : Int32, status_message? : String) -> Unit
+pub fn HostEmulator::call_on_grpc_stream_initial_metadata(Self, Int32, Array[(String, String)]) -> Unit
+pub fn HostEmulator::call_on_grpc_stream_message(Self, Int32, Bytes) -> Unit
+pub fn HostEmulator::call_on_grpc_stream_trailing_metadata(Self, Int32, Array[(String, String)]) -> Unit
 pub fn HostEmulator::call_on_http_call_response(Self, Int32, Array[(String, String)], Bytes, trailers? : Array[(String, String)]) -> Unit
 pub fn HostEmulator::call_on_new_connection(Self, Int32) -> @moonproxy.Action
 pub fn HostEmulator::call_on_request_body(Self, Int32, Bytes, end_of_stream? : Bool) -> @moonproxy.Action
@@ -25,6 +59,7 @@ pub fn HostEmulator::call_on_response_trailers(Self, Int32, Array[(String, Strin
 pub fn HostEmulator::call_on_upstream_close(Self, Int32, peer? : @moonproxy.PeerType) -> Unit
 pub fn HostEmulator::call_on_upstream_data(Self, Int32, Bytes, end_of_stream? : Bool) -> @moonproxy.Action
 pub fn HostEmulator::complete_stream(Self, Int32) -> Unit
+pub fn HostEmulator::define_foreign_function(Self, String, (Bytes) -> (@moonproxy.Status, Bytes)) -> Unit
 pub fn HostEmulator::deliver_queue_ready(Self) -> Unit
 pub fn HostEmulator::done_called(Self) -> Bool
 pub fn HostEmulator::downstream_closed(Self, Int32) -> Bool
@@ -32,6 +67,8 @@ pub fn HostEmulator::downstream_data(Self, Int32) -> Bytes
 pub fn HostEmulator::fail_next_cas(Self, Int32) -> Unit
 pub fn HostEmulator::forwarded_request_body(Self, Int32) -> Bytes
 pub fn HostEmulator::forwarded_response_body(Self, Int32) -> Bytes
+pub fn HostEmulator::grpc_calls(Self) -> Array[GrpcCallRecord]
+pub fn HostEmulator::grpc_streams(Self) -> Array[GrpcStreamRecord]
 pub fn HostEmulator::http_calls(Self) -> Array[HttpCall]
 pub fn HostEmulator::init_http(Self) -> Int32
 pub fn HostEmulator::init_tcp(Self) -> Int32
