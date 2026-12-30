@@ -7,7 +7,7 @@
 
 - **SDK**：HTTP 和 TCP 过滤器、HTTP callout、gRPC 调用与双向流、共享数据、队列、指标、定时器、foreign function。插件只实现用得到的回调，出错时按 `error_policy` 放行或拒绝，请求不会挂住。
 - **模拟宿主 `proxytest`**：不启动 Envoy，在 `moon test` 里跑完整个请求生命周期。规则对照 Envoy 源码编写，例如 headers 放行后再改会得到和 Envoy 相同的 `BadArgument`。
-- **真实宿主验证**：全部示例插件每次提交都在 CI 的 Envoy 1.34.1 里跑端到端测试。
+- **真实宿主验证**：全部示例插件每次提交都在 CI 的真实 Envoy 里跑端到端测试，覆盖 1.34、1.37、1.38、1.39 和 1.40。
 
 ## 环境要求
 
@@ -102,7 +102,7 @@ moon build --target wasm --release
 docker run --rm -p 10000:10000 \
   -v "$PWD/_build/wasm/release/build/my_filter.wasm:/plugin.wasm:ro" \
   -v "$PWD/.mooncakes/sundaysebasidian-byte/moonproxy/examples/minimal/envoy.yaml:/envoy.yaml:ro" \
-  envoyproxy/envoy:v1.34.1 envoy -c /envoy.yaml
+  envoyproxy/envoy:v1.40.2 envoy -c /envoy.yaml
 ```
 
 另开一个终端：
@@ -156,7 +156,7 @@ python3 -m venv .venv && .venv/bin/pip install -r e2e/requirements.txt
 | 检查 | 四个后端的类型检查（警告视为错误）、格式、接口文件和生成代码是否最新 |
 | 单元测试 | `proxytest` 上的 SDK 与示例测试，`wasm-gc`、`js`、`native` 三个目标 |
 | 构建 | 全部示例编译成 wasm，核对导出和导入，再由 JS 宿主直接按 ABI 驱动，含内存增长检查 |
-| 端到端 | 全部示例和上面的快速开始在 Envoy 1.34.1 里运行 |
+| 端到端 | 全部示例和上面的快速开始在 Envoy 1.34.1、1.37.11、1.38.9、1.39.6、1.40.2 里各运行一遍 |
 | 发布包 | 从 `moon package` 的归档建一个独立模块，测试并构建 |
 
 ## 文档
@@ -169,7 +169,7 @@ python3 -m venv .venv && .venv/bin/pip install -r e2e/requirements.txt
 
 ## 限制
 
-- 只在 Envoy 1.34.1 上验证过。Istio 和 Higress 基于 Envoy，但没有测试。
+- 只在上面列出的 Envoy 版本上验证过，模拟宿主的规则以 1.34 的源码为准。Istio 和 Higress 基于 Envoy，但没有测试。
 - gRPC 消息是原始 protobuf 字节，编解码需要自备；[grpc_health](examples/grpc_health/health.mbt) 里有一个手写的小例子。
 - 每个请求的额外开销约为 Rust SDK 的 1.8 倍，见[基准记录](bench/README.md)。
 - 插件里请用 `@moonproxy.log_info` 等函数写日志，Envoy 不提供 `println` 需要的宿主函数。
