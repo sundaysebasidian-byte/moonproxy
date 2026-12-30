@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- CI runs the end-to-end tests and the README quick start in Envoy 1.37.11,
+  1.38.9, 1.39.6 and 1.40.2 as well as 1.34.1. No change to the SDK was
+  needed.
+
 ## 0.2.0
 
 Requires moonc 1.0.0-rc3 or later.
