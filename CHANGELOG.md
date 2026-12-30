@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-No breaking changes.
+No breaking changes: plugins written for 0.3.0 build unchanged.
 
 - `gen_exports.py --callbacks LIST` exports only the callbacks a plugin uses,
   so the host skips the others on every request. Without it everything is
@@ -15,6 +15,9 @@ No breaking changes.
   back. A custom `Host` needs no change.
 - Each request allocates less inside the SDK. Short ASCII header names, values
   and log lines are passed to the host without allocating.
+- The benchmark plugin, which uses all of the above, now adds about 1.3 times
+  the per-request overhead of the Rust SDK instead of about 1.9 times. See
+  `bench/README.md`.
 
 ## 0.3.0
 
