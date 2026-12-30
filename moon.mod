@@ -1,6 +1,6 @@
 name = "sundaysebasidian-byte/moonproxy"
 
-version = "0.4.0"
+version = "0.4.1"
 
 license = "Apache-2.0"
 
