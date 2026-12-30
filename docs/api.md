@@ -12,6 +12,16 @@
 
 插件实现 `RootContext`、`HttpContext`、`TcpContext` 三个 trait，每个方法都有默认实现，只写需要的。导出函数由 `scripts/gen_exports.py` 生成，不用手写。
 
+默认导出全部回调，宿主每个请求都会逐个调用，没实现的也一样。请求量大时可以只导出用到的，宿主会跳过其余的：
+
+```bash
+python3 .mooncakes/sundaysebasidian-byte/moonproxy/scripts/gen_exports.py --callbacks on_request_headers,on_response_headers .
+```
+
+- 名字是下表的 ABI 导出去掉 `proxy_` 前缀。清单存在 `exports.mbt` 里，以后重新运行会沿用；`--callbacks all` 恢复全部导出。
+- 没列出的回调在代理里不会执行，而单测的模拟宿主仍会调用它。为避免漏列，脚本发现本包实现了某个回调、或用了 `dispatch_http_call` 等需要回调的函数却没列出时，会报错退出，`--check` 也一样。它只看本包源码，来自其他包的回调要自己列上。
+- 用 `node scripts/check_wasm.cjs plugin.wasm --exports exports.mbt` 核对编译结果；不带 `--exports` 时要求全部入口都在。
+
 | ABI 导出 | moonproxy | Rust SDK |
 |---|---|---|
 | `proxy_on_vm_start` | `RootContext::on_vm_start` | `RootContext::on_vm_start` |

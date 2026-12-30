@@ -43,7 +43,8 @@ def main():
         ]
         if len(artifacts) != 1:
             raise RuntimeError(f"expected one downstream Wasm, saw {artifacts}")
-        run("node", str(sdk / "scripts/check_wasm.cjs"), str(artifacts[0]), cwd=consumer)
+        run("node", str(sdk / "scripts/check_wasm.cjs"), str(artifacts[0]),
+            "--exports", "exports.mbt", cwd=consumer)
         print("downstream header plugin: tests passed and Wasm ABI verified")
 
 

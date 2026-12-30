@@ -253,10 +253,11 @@ class Host {
       this.configuring = false;
     }
   }
-  // Envoy's order for an HTTP stream: log, then done, then delete.
+  // Envoy's order for an HTTP stream: log, then done, then delete. Like Envoy,
+  // skip what a plugin built with a callback list does not export.
   finish(id) {
-    this.x.proxy_on_log(id);
-    this.x.proxy_on_done(id);
+    this.x.proxy_on_log?.(id);
+    this.x.proxy_on_done?.(id);
     this.x.proxy_on_delete(id);
   }
 }
@@ -298,6 +299,30 @@ function testMinimal() {
   check('minimal: local response carries status and body',
     h.local && h.local.code === 401 && h.local.body === 'missing key', h.local);
   flat('minimal', h, (i) => request(i % 2 ? [[':path', '/' + i], ['x-api-key', 'k' + i]] : [[':path', '/']]));
+}
+
+// Built with a callback list: the entry points it leaves out are not needed
+// for a complete stream, and nothing is retained without them.
+function testHttpHeaders() {
+  const h = load('http_headers', { header: 'x-served-by', value: 'moon' });
+  check('http_headers: exports only the callbacks it lists',
+    !['log', 'done', 'request_body', 'response_body', 'tick'].some((n) => h.x['proxy_on_' + n]),
+    Object.keys(h.x));
+  let id = 2;
+  const request = (path) => {
+    const ctx = id++;
+    h.logs.length = 0;
+    h.maps = { 0: [[':method', 'GET'], [':path', path]], 2: [[':status', '200']] };
+    h.x.proxy_on_context_create(ctx, 1);
+    const actions = [h.x.proxy_on_request_headers(ctx, 2, 1), h.x.proxy_on_response_headers(ctx, 1, 0)];
+    h.finish(ctx);
+    return actions;
+  };
+  check('http_headers: both callbacks continue', request('/a?b=c').join() === '0,0');
+  check('http_headers: request line logged', h.logs.join() === 'GET /a', h.logs);
+  check('http_headers: response header set',
+    JSON.stringify(h.maps[2]) === JSON.stringify([[':status', '200'], ['x-served-by', 'moon']]), h.maps[2]);
+  flat('http_headers', h, (i) => request('/' + i));
 }
 
 function testPiiMask() {
@@ -497,7 +522,7 @@ function testDeflate() {
 // and start with its documented configuration.
 function testAllLoad() {
   const configs = {
-    http_headers: {}, api_key_auth: { keys: { k: 'a' } }, tcp_quota: { max_bytes: 1024 },
+    api_key_auth: { keys: { k: 'a' } }, tcp_quota: { max_bytes: 1024 },
   };
   for (const [name, config] of Object.entries(configs)) {
     if (fs.existsSync(path.join(dir, name + '.wasm'))) load(name, config);
@@ -505,7 +530,7 @@ function testAllLoad() {
   }
 }
 
-for (const t of [testMinimal, testPiiMask, testRateLimit, testExtAuthz, testAiGuard, testGrpcHealth, testDeflate, testAllLoad]) {
+for (const t of [testMinimal, testHttpHeaders, testPiiMask, testRateLimit, testExtAuthz, testAiGuard, testGrpcHealth, testDeflate, testAllLoad]) {
   try {
     t();
   } catch (e) {

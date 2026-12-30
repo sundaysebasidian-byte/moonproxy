@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+No breaking changes.
+
+- `gen_exports.py --callbacks LIST` exports only the callbacks a plugin uses,
+  so the host skips the others on every request. Without it everything is
+  exported, as before. The script refuses a list that leaves out a callback
+  the package implements. `http_headers` uses it.
+- `check_wasm.cjs --exports exports.mbt` checks a module against its own list;
+  without it, every entry point is still required.
+- Each request allocates less inside the SDK.
+
 ## 0.3.0
 
 No breaking changes: plugins written for 0.2.0 build unchanged.

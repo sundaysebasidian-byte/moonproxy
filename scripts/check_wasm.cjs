@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Checks that a compiled plugin is a module Envoy will load:
 // - every proxy-wasm v0.2.1 entry point is exported with the exact ABI
-//   signature (i32 parameters, one i32 result or none);
+//   signature (i32 parameters, one i32 result or none); with --exports, the
+//   module exports exactly the entry points in that generated exports.mbt;
 // - linear memory is exported as "memory";
 // - every import comes from module "env" and is a proxy-wasm host call
 //   (no WASI, no spectest printing).
-// Usage: node scripts/check_wasm.cjs plugin.wasm [--allow-wasi]
+// Usage: node scripts/check_wasm.cjs plugin.wasm [--allow-wasi] [--exports exports.mbt]
 'use strict';
 const fs = require('fs');
 
@@ -39,6 +40,10 @@ const EXPORTS = {
   proxy_on_grpc_close: [3, false],
   proxy_on_foreign_function: [3, false],
 };
+
+// Needed by the SDK whatever callbacks the plugin uses.
+const REQUIRED = ['proxy_abi_version_0_2_1', 'proxy_on_memory_allocate', 'proxy_on_context_create',
+  'proxy_on_vm_start', 'proxy_on_configure', 'proxy_on_delete'];
 
 function reader(buf) {
   let p = 0;
@@ -94,12 +99,28 @@ function parse(buf) {
 }
 
 function main() {
-  const file = process.argv[2];
-  const allowWasi = process.argv.includes('--allow-wasi');
-  if (!file || file.startsWith('--') ||
-      process.argv.slice(3).some(arg => arg !== '--allow-wasi')) {
-    console.error('Usage: node scripts/check_wasm.cjs plugin.wasm [--allow-wasi]');
+  const args = process.argv.slice(2);
+  let file, exportsFile, allowWasi = false, bad = false;
+  while (args.length) {
+    const arg = args.shift();
+    if (arg === '--allow-wasi') allowWasi = true;
+    else if (arg === '--exports' && args.length && !exportsFile) exportsFile = args.shift();
+    else if (!arg.startsWith('--') && !file) file = arg;
+    else bad = true;
+  }
+  if (!file || bad) {
+    console.error('Usage: node scripts/check_wasm.cjs plugin.wasm [--allow-wasi] [--exports exports.mbt]');
     process.exit(2);
+  }
+  let expected = new Set(Object.keys(EXPORTS));
+  if (exportsFile) {
+    const names = fs.readFileSync(exportsFile, 'utf8').matchAll(/^#export_name\("(\w+)"\)/gm);
+    expected = new Set([...names].map(m => m[1]));
+    const missing = REQUIRED.filter(name => !expected.has(name));
+    if (missing.length) {
+      console.error(`${exportsFile}: lacks ${missing.join(', ')}`);
+      process.exit(1);
+    }
   }
   const bytes = fs.readFileSync(file);
   if (!WebAssembly.validate(bytes)) {
@@ -112,6 +133,10 @@ function main() {
   const byName = new Map(m.exports.map(e => [e.name, e]));
   for (const [name, [nparams, ret]] of Object.entries(EXPORTS)) {
     const e = byName.get(name);
+    if (!expected.has(name)) {
+      if (e) errors.push(`export ${name} is not in ${exportsFile}`);
+      continue;
+    }
     if (!e || e.kind !== 0) { errors.push(`missing export ${name}`); continue; }
     const t = m.types[m.funcs[e.index]];
     const ok = t.params.length === nparams && t.params.every(x => x === I32) &&
