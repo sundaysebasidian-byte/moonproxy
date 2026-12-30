@@ -108,7 +108,7 @@ class Host {
   }
 
   // ---- env imports (only those the test plugins use) ----
-  proxy_log(level, ptr, len) { this.logs.push(this.str(ptr, len)); return OK; }
+  proxy_log(level, ptr, len) { this.lastLog = this.read(ptr, len); this.logs.push(dec.decode(this.lastLog)); return OK; }
   proxy_get_log_level(ret) { this.dv.setUint32(ret, 0, true); return OK; }
   proxy_get_current_time_nanoseconds(ret) {
     this.dv.setBigUint64(ret, BigInt(Date.now()) * 1000000n, true);
@@ -139,7 +139,7 @@ class Host {
     const k = this.str(kp, kl);
     const hit = (this.maps[kind] || []).find((e) => e[0] === k);
     if (!hit) return NOT_FOUND;
-    return this.give(enc.encode(hit[1]), retPtr, retLen);
+    return this.give(typeof hit[1] === 'string' ? enc.encode(hit[1]) : hit[1], retPtr, retLen);
   }
   proxy_add_header_map_value(kind, kp, kl, vp, vl) {
     (this.maps[kind] = this.maps[kind] || []).push([this.str(kp, kl), this.str(vp, vl)]);
@@ -322,7 +322,42 @@ function testHttpHeaders() {
   check('http_headers: request line logged', h.logs.join() === 'GET /a', h.logs);
   check('http_headers: response header set',
     JSON.stringify(h.maps[2]) === JSON.stringify([[':status', '200'], ['x-served-by', 'moon']]), h.maps[2]);
+  request(Uint8Array.of(0x2f, 0xff, 0xc3, 0x3f, 0x61));
+  check('http_headers: a path that is not UTF-8 is logged byte for byte',
+    Buffer.from(h.lastLog).toString('hex') === '474554202fffc3', h.lastLog);
   flat('http_headers', h, (i) => request('/' + i));
+}
+
+// Text arguments of a host call share one 1024-byte block when they are short
+// and ASCII. The value here follows the 10 bytes of "x-consumer".
+function testTextArguments() {
+  const names = { plain: 'alice', empty: '', accents: 'é'.repeat(5), late: 'a'.repeat(50) + '中', emoji: '🌙',
+    fits: 'f'.repeat(1014), over: 'o'.repeat(1015), long: 'l'.repeat(5000), longText: '中'.repeat(3000) };
+  const h = load('api_key_auth', { keys: names });
+  let id = 2;
+  const consumer = (key) => {
+    const ctx = id++;
+    h.maps = { 0: [['x-api-key', key], ['x-other', 'kept']] };
+    h.x.proxy_on_context_create(ctx, 1);
+    h.x.proxy_on_request_headers(ctx, 2, 1);
+    h.finish(ctx);
+    return h.maps[0];
+  };
+  for (const [key, name] of Object.entries(names)) {
+    const want = [['x-other', 'kept'], ['x-consumer', name]];
+    check(`text arguments: ${key}`, JSON.stringify(consumer(key)) === JSON.stringify(want));
+  }
+  flat('text arguments', h, (i) => consumer(['plain', 'accents', 'over', 'longText'][i % 4]));
+
+  // The name is too long for the block, or not ASCII: it is encoded separately.
+  for (const header of ['n'.repeat(2000), 'x-né']) {
+    const g = load('http_headers', { header, value: 'v' });
+    g.maps = { 2: [] };
+    g.x.proxy_on_context_create(2, 1);
+    g.x.proxy_on_response_headers(2, 0, 1);
+    check(`text arguments: header name of ${header.length} characters`,
+      JSON.stringify(g.maps[2]) === JSON.stringify([[header, 'v']]));
+  }
 }
 
 function testPiiMask() {
@@ -522,7 +557,7 @@ function testDeflate() {
 // and start with its documented configuration.
 function testAllLoad() {
   const configs = {
-    api_key_auth: { keys: { k: 'a' } }, tcp_quota: { max_bytes: 1024 },
+    tcp_quota: { max_bytes: 1024 },
   };
   for (const [name, config] of Object.entries(configs)) {
     if (fs.existsSync(path.join(dir, name + '.wasm'))) load(name, config);
@@ -530,7 +565,7 @@ function testAllLoad() {
   }
 }
 
-for (const t of [testMinimal, testHttpHeaders, testPiiMask, testRateLimit, testExtAuthz, testAiGuard, testGrpcHealth, testDeflate, testAllLoad]) {
+for (const t of [testMinimal, testHttpHeaders, testTextArguments, testPiiMask, testRateLimit, testExtAuthz, testAiGuard, testGrpcHealth, testDeflate, testAllLoad]) {
   try {
     t();
   } catch (e) {

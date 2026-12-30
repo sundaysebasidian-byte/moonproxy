@@ -1,12 +1,15 @@
 ///|
 /// Smallest useful plugin: tag every response and log only the method and path (never the query string).
 ///
+/// It runs on every request, so it works on bytes: nothing is converted to a
+/// `String` and back.
+///
 /// Plugin configuration (optional): `{"header": "x-powered-by", "value": "moonbit"}`
 
 ///|
 priv struct HeadersRoot {
   mut name : String
-  mut value : String
+  mut value : Bytes
 }
 
 ///|
@@ -31,7 +34,7 @@ impl @moonproxy.RootContext for HeadersRoot with fn on_plugin_start(self, _) {
     _ => return false
   }
   self.name = name
-  self.value = value
+  self.value = @utf8.encode(value)
   true
 }
 
@@ -51,13 +54,14 @@ impl @moonproxy.HttpContext for HeadersStream with fn on_request_headers(
   _,
   _,
 ) {
-  let verb = @moonproxy.get_request_header(":method").unwrap_or("-")
-  let path = @moonproxy.get_request_header(":path").unwrap_or("-")
-  let route = match path.split_once("?") {
-    Some((base, _)) => base
-    None => path.clamped_view()
-  }
-  @moonproxy.log_info("\{verb} \{route}")
+  let verb = @moonproxy.get_header_bytes(HttpRequestHeaders, ":method")
+  let path = @moonproxy.get_header_bytes(HttpRequestHeaders, ":path")
+  let path = path.unwrap_or(b"-")
+  let end = path.find(b"?").unwrap_or(path.length())
+  @moonproxy.log_bytes(
+    Info,
+    verb.unwrap_or(b"-") + b" " + path[:end].to_owned(),
+  )
   Continue
 }
 
@@ -67,13 +71,17 @@ impl @moonproxy.HttpContext for HeadersStream with fn on_response_headers(
   _,
   _,
 ) {
-  @moonproxy.replace_response_header(self.root.name, self.root.value)
+  @moonproxy.replace_header_bytes(
+    HttpResponseHeaders,
+    self.root.name,
+    self.root.value,
+  )
   Continue
 }
 
 ///|
 fn init {
   @moonproxy.set_root_context(fn(_) {
-    HeadersRoot::{ name: "x-powered-by", value: "moonproxy", }
+    HeadersRoot::{ name: "x-powered-by", value: b"moonproxy", }
   })
 }

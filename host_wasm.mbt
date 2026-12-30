@@ -358,6 +358,67 @@ fn Ret::free(_ : Ret) -> Unit {
 }
 
 ///|
+/// Copy the `len` UTF-16 units of `s` to `dst`, one byte each. Returns whether
+/// all of them were ASCII; if not, what was written is not usable.
+#borrow(s)
+extern "wasm" fn narrow_ascii(s : String, len : Int32, dst : Int32) -> Bool =
+  #|(func (param i32) (param i32) (param i32) (result i32) (local i32) (local i32)
+  #| (local.set 1 (i32.add (local.get 2) (local.get 1)))
+  #| (block $done (loop $next
+  #|  (br_if $done (i32.eq (local.get 2) (local.get 1)))
+  #|  (i32.store8 (local.get 2) (local.tee 3 (i32.load16_u (local.get 0))))
+  #|  (local.set 4 (i32.or (local.get 4) (local.get 3)))
+  #|  (local.set 0 (i32.add (local.get 0) (i32.const 2)))
+  #|  (local.set 2 (i32.add (local.get 2) (i32.const 1)))
+  #|  (br $next)))
+  #| (i32.lt_u (local.get 4) (i32.const 128)))
+
+///|
+const TEXT_BLOCK_SIZE : Int32 = 1024
+
+///|
+/// Holds the text arguments of one host call. Shared for the same reason as
+/// `ret_block`: the host has read them by the time the call returns.
+let text_block : Ref[Int32] = { val: 0, }
+
+///|
+/// A string argument of a host call, as UTF-8. Short ASCII text, which is
+/// nearly every header and log line, goes into `text_block`; anything else is
+/// encoded into a block of its own.
+#valtype
+priv struct Text {
+  ptr : Int32
+  len : Int32
+  /// Bytes of `text_block` in use, where the next argument may start.
+  end : Int32
+  owned : Bool
+}
+
+///|
+fn Text::new(s : String, after~ : Int32 = 0) -> Text {
+  let len = s.length()
+  if len <= TEXT_BLOCK_SIZE - after {
+    if text_block.val == 0 {
+      text_block.val = mem_malloc(TEXT_BLOCK_SIZE)
+    }
+    let ptr = text_block.val + after
+    if narrow_ascii(s, len, ptr) {
+      return { ptr, len, end: after + len, owned: false, }
+    }
+  }
+  let b = @utf8.encode(s)
+  let len = b.length()
+  { ptr: bytes_ptr(b), len, end: after, owned: true, }
+}
+
+///|
+fn Text::free(self : Text) -> Unit {
+  if self.owned {
+    mem_free(self.ptr)
+  }
+}
+
+///|
 priv struct FfiHost {}
 
 ///|
@@ -390,15 +451,22 @@ fn get_with(call : (Ret) -> Int32) -> (Status, Bytes) {
 }
 
 ///|
-// `log`, `get_map_value` and `replace_map_value` run on nearly every request,
-// so they call the host directly: the closures of `with_str` and `get_with`
-// are heap-allocated.
+// Logging and single-header calls run on nearly every request, so they call
+// the host directly: the closures of `with_str` and `get_with` are
+// heap-allocated, and `Text` avoids allocating for the arguments.
 
 ///|
 impl Host for FfiHost with fn log(_, level, msg) {
-  let m = @utf8.encode(msg)
-  let len = m.length()
-  let p = bytes_ptr(m)
+  let m = Text::new(msg)
+  let st = proxy_log(level.to_int(), m.ptr, m.len)
+  m.free()
+  Status::from_int(st)
+}
+
+///|
+impl Host for FfiHost with fn log_bytes(_, level, msg) {
+  let len = msg.length()
+  let p = bytes_ptr(msg)
   let st = proxy_log(level.to_int(), p, len)
   mem_free(p)
   Status::from_int(st)
@@ -461,54 +529,74 @@ impl Host for FfiHost with fn set_map_pairs(_, kind, data) {
 
 ///|
 impl Host for FfiHost with fn get_map_value(_, kind, key) {
-  let k = @utf8.encode(key)
-  let kl = k.length()
-  let kp = bytes_ptr(k)
+  let k = Text::new(key)
   let ret = Ret::new()
   let st = proxy_get_header_map_value(
     kind.to_int(),
-    kp,
-    kl,
+    k.ptr,
+    k.len,
     ret.slot(0),
     ret.slot(1),
   )
-  mem_free(kp)
+  k.free()
   let st = Status::from_int(st)
   (st, if st == Ok { ret.take_bytes() } else { b"" })
 }
 
 ///|
 impl Host for FfiHost with fn replace_map_value(_, kind, key, value) {
-  let k = @utf8.encode(key)
-  let v = @utf8.encode(value)
-  let kl = k.length()
-  let vl = v.length()
-  let kp = bytes_ptr(k)
-  let vp = bytes_ptr(v)
-  let st = proxy_replace_header_map_value(kind.to_int(), kp, kl, vp, vl)
-  mem_free(kp)
+  let k = Text::new(key)
+  let v = Text::new(value, after=k.end)
+  let st = proxy_replace_header_map_value(
+    kind.to_int(),
+    k.ptr,
+    k.len,
+    v.ptr,
+    v.len,
+  )
+  k.free()
+  v.free()
+  Status::from_int(st)
+}
+
+///|
+impl Host for FfiHost with fn replace_map_value_bytes(_, kind, key, value) {
+  let k = Text::new(key)
+  let vl = value.length()
+  let vp = bytes_ptr(value)
+  let st = proxy_replace_header_map_value(kind.to_int(), k.ptr, k.len, vp, vl)
+  k.free()
   mem_free(vp)
   Status::from_int(st)
 }
 
 ///|
 impl Host for FfiHost with fn add_map_value(_, kind, key, value) {
-  Status::from_int(
-    with_str(key, fn(kp, kl) {
-      with_str(value, fn(vp, vl) {
-        proxy_add_header_map_value(kind.to_int(), kp, kl, vp, vl)
-      })
-    }),
-  )
+  let k = Text::new(key)
+  let v = Text::new(value, after=k.end)
+  let st = proxy_add_header_map_value(kind.to_int(), k.ptr, k.len, v.ptr, v.len)
+  k.free()
+  v.free()
+  Status::from_int(st)
+}
+
+///|
+impl Host for FfiHost with fn add_map_value_bytes(_, kind, key, value) {
+  let k = Text::new(key)
+  let vl = value.length()
+  let vp = bytes_ptr(value)
+  let st = proxy_add_header_map_value(kind.to_int(), k.ptr, k.len, vp, vl)
+  k.free()
+  mem_free(vp)
+  Status::from_int(st)
 }
 
 ///|
 impl Host for FfiHost with fn remove_map_value(_, kind, key) {
-  Status::from_int(
-    with_str(key, fn(kp, kl) {
-      proxy_remove_header_map_value(kind.to_int(), kp, kl)
-    }),
-  )
+  let k = Text::new(key)
+  let st = proxy_remove_header_map_value(kind.to_int(), k.ptr, k.len)
+  k.free()
+  Status::from_int(st)
 }
 
 ///|

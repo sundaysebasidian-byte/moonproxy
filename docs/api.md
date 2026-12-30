@@ -54,10 +54,14 @@ python3 .mooncakes/sundaysebasidian-byte/moonproxy/scripts/gen_exports.py --call
 | `proxy_set_header_map_pairs` | `set_header_map(kind, pairs)` | `set_map` |
 | 同上，按字节 | `set_header_map_bytes(kind, pairs)` | `set_map_bytes` |
 | `proxy_add_header_map_value` | `add_header(kind, name, value)` | `add_map_value` |
+| 同上，按字节 | `add_header_bytes(kind, name, value)` | `add_map_value_bytes` |
 | `proxy_replace_header_map_value` | `replace_header(kind, name, value)` | `set_map_value(.., Some(v))` |
+| 同上，按字节 | `replace_header_bytes(kind, name, value)` | `set_map_value_bytes(.., Some(v))` |
 | `proxy_remove_header_map_value` | `remove_header(kind, name)` | `set_map_value(.., None)` / `remove_map_value` |
 
 文本版本把值按 UTF-8 解码，无效字节变成 U+FFFD。HTTP 允许 header 值里出现 obs-text（0x80–0xFF，RFC 9110 §5.5），需要原样读写这些字节时用 `_bytes` 版本。
+
+`_bytes` 版本也更快，因为不用在 UTF-8 和 MoonBit 的 UTF-16 字符串之间来回转换。每个请求都要做的事可以全程用 `Bytes`，写法见 [http_headers](../examples/http_headers/plugin.mbt)。拼接用 `a + b`；`[..a, ..b]` 会逐步扩容，反而比用字符串慢。模拟宿主里的 header 和日志按文本保存，非 UTF-8 字节会变成 U+FFFD，代理里不会。
 
 header map 在 ABI 上的编码（`serialize_map` / `deserialize_map` 及其 `_bytes` 版本）：小端 u32 个数，每对的 (名字长度, 值长度)，然后每对 `名字 \0 值 \0`。解码时检查长度和每个 `\0`，与 proxy-wasm-cpp-host 一致；格式不对抛 `ParseFailure`。
 
@@ -132,7 +136,7 @@ header map 在 ABI 上的编码（`serialize_map` / `deserialize_map` 及其 `_b
 | `proxy_increment_metric` | `Metric::increment(delta~)`，默认 1 | `increment_metric` |
 | `proxy_record_metric` | `Metric::record(value)` | `record_metric` |
 | `proxy_get_metric` | `Metric::value()` | `get_metric` |
-| `proxy_log` | `log(level, msg)`、`log_info(msg)` 等 | `log` / `info!` 等 |
+| `proxy_log` | `log(level, msg)`、`log_info(msg)` 等；消息已是 UTF-8 字节时用 `log_bytes(level, msg)` | `log` / `info!` 等 |
 | `proxy_get_log_level` | `log_level()` | `get_log_level` |
 | `proxy_get_current_time_nanoseconds` | `current_time_nanos()` | `get_current_time` |
 | `proxy_set_tick_period_milliseconds` | `set_tick_period_ms(ms)` | `set_tick_period` |

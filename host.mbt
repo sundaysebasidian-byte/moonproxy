@@ -52,10 +52,29 @@ pub(open) trait Host {
   /// Status code and message of the gRPC call or stream being closed.
   fn get_grpc_status(Self) -> (Status, Int32, Bytes) = _
   fn call_foreign_function(Self, String, Bytes) -> (Status, Bytes) = _
+  fn log_bytes(Self, LogLevel, Bytes) -> Status = _
+  fn replace_map_value_bytes(Self, MapType, String, Bytes) -> Status = _
+  fn add_map_value_bytes(Self, MapType, String, Bytes) -> Status = _
 }
 
-// Defaults for hosts without gRPC or foreign functions, so that a custom
-// `Host` written before these calls existed still compiles.
+// Defaults for newer calls, so that a custom `Host` written before they
+// existed still compiles. A host that stores text, like the emulator, can keep
+// the `_bytes` ones: bytes that are not UTF-8 then become U+FFFD.
+
+///|
+impl Host with fn log_bytes(self, level, msg) {
+  self.log(level, @utf8.decode_lossy(msg))
+}
+
+///|
+impl Host with fn replace_map_value_bytes(self, kind, key, value) {
+  self.replace_map_value(kind, key, @utf8.decode_lossy(value))
+}
+
+///|
+impl Host with fn add_map_value_bytes(self, kind, key, value) {
+  self.add_map_value(kind, key, @utf8.decode_lossy(value))
+}
 
 ///|
 impl Host with fn grpc_call(_, _, _, _, _, _, _) {

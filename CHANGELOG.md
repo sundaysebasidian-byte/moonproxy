@@ -10,7 +10,11 @@ No breaking changes.
   the package implements. `http_headers` uses it.
 - `check_wasm.cjs --exports exports.mbt` checks a module against its own list;
   without it, every entry point is still required.
-- Each request allocates less inside the SDK.
+- `log_bytes`, `replace_header_bytes` and `add_header_bytes` take `Bytes`, so a
+  plugin can handle header values without converting them to `String` and
+  back. A custom `Host` needs no change.
+- Each request allocates less inside the SDK. Short ASCII header names, values
+  and log lines are passed to the host without allocating.
 
 ## 0.3.0
 
