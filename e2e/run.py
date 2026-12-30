@@ -45,6 +45,9 @@ TCP_PORT = 10007
 # A second ext_authz instance whose auth cluster is down, with fail_open.
 AUTHZ_OPEN_PORT = 10009
 
+# Where the proxy listens. istio.py and higress.py run the same tests against
+# their gateways and set this, the ports above and `stats`.
+HOST = "127.0.0.1"
 HEALTH = backends.Health()
 RESULTS = []
 
@@ -55,7 +58,7 @@ def check(name, cond, detail=""):
 
 
 def request(port, path, method="GET", headers=None, body=None):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=body,
+    req = urllib.request.Request(f"http://{HOST}:{port}{path}", data=body,
                                  method=method, headers=headers or {})
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
@@ -95,7 +98,7 @@ def stats():
         return out
 
 
-def test_http_headers(log_path):
+def test_http_headers(read_log):
     port = PLUGINS["http_headers"][0]
     status, headers, body = request(port, "/hello")
     check("http_headers: request passes", status == 200 and body == b"hello", status)
@@ -107,7 +110,7 @@ def test_http_headers(log_path):
     check("http_headers: upstream receives original query", status == 200 and json.loads(body)["path"] == target, status)
     # Match only this request's plugin log, not unrelated Envoy diagnostics.
     for _ in range(20):
-        lines = [line for line in log_path.read_text(errors="replace").splitlines()
+        lines = [line for line in read_log().splitlines()
                  if "GET /header-log-fixture" in line]
         if lines:
             break
@@ -165,7 +168,7 @@ def test_pii_mask():
     check("pii_mask: body without content-type masked", body == b'{"tel":"138****5678"}', (status, body))
     # Server-sent events: the first event must arrive (masked) while the
     # backend is waiting for our acknowledgement, before the stream can end.
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn = http.client.HTTPConnection(HOST, port, timeout=5)
     backends.SSE_CONTINUE.clear()
     try:
         conn.request("GET", "/sse")
@@ -260,6 +263,14 @@ def eventually(cond, timeout=10):
     return False
 
 
+def listening(port):
+    try:
+        socket.create_connection((HOST, port), timeout=2).close()
+        return True
+    except OSError:
+        return False
+
+
 def test_grpc_health():
     port = PLUGINS["grpc_health"][0]
 
@@ -308,11 +319,11 @@ def test_deflate():
 
 
 def test_tcp_quota():
-    with socket.create_connection(("127.0.0.1", TCP_PORT), timeout=5) as s:
+    with socket.create_connection((HOST, TCP_PORT), timeout=5) as s:
         s.sendall(b"ping")
         with s.makefile("rb") as stream:
             check("tcp_quota: data relayed", stream.read(4) == b"ping")
-    with socket.create_connection(("127.0.0.1", TCP_PORT), timeout=5) as s:
+    with socket.create_connection((HOST, TCP_PORT), timeout=5) as s:
         closed = False
         try:
             for _ in range(10):
@@ -327,13 +338,39 @@ def test_tcp_quota():
         check("tcp_quota: connection over quota closed", closed)
 
 
+METRICS = {"api_key_auth": "allowed", "rate_limit": "limited", "pii_mask": "masked_responses",
+           "ext_authz": "denied", "ai_guard": "allowed", "tcp_quota": "closed"}
+
+
 def test_metrics():
     st = stats()
-    want = ["wasmcustom.api_key_auth.allowed", "wasmcustom.rate_limit.limited",
-            "wasmcustom.pii_mask.masked_responses", "wasmcustom.ext_authz.denied",
-            "wasmcustom.ai_guard.allowed", "wasmcustom.tcp_quota.closed"]
+    want = [f"wasmcustom.{plugin}.{metric}" for plugin, metric in METRICS.items()]
     missing = [k for k in want if int(st.get(k, "0") or 0) < 1]
     check("metrics: plugin counters exported through Envoy stats", not missing, missing)
+
+
+def run_tests(tests):
+    for t in tests:
+        try:
+            t()
+        except Exception as e:  # report and continue with the other plugins
+            check(getattr(t, "__name__", "test"), False, repr(e))
+
+
+def finish(title, read_log):
+    """Print the outcome, exit with status 1 if anything failed."""
+    failed = [r for r in RESULTS if not r[1]]
+    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")
+    if failed:
+        print("---- proxy log (tail) ----")
+        print("\n".join(read_log().splitlines()[-80:]))
+        sys.exit(1)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as f:
+            f.write(f"### {title}\n\n| check | result |\n|---|---|\n")
+            for name, _, _ in RESULTS:
+                f.write(f"| {name} | pass |\n")
 
 
 def main():
@@ -354,6 +391,10 @@ def main():
     with open(os.path.join(work, "envoy.json"), "w") as f:
         json.dump(ec.bootstrap(listeners), f, indent=1)
     log = open(os.path.join(work, "envoy.log"), "w")
+
+    def read_log():
+        return Path(work, "envoy.log").read_text(errors="replace")
+
     cmd = ["docker", "run", "--rm", "--cidfile", os.path.join(work, "cid"), "--network", "host",
            "-v", f"{wasm_dir}:/plugins:ro", "-v", f"{work}:/cfg:ro", args.image,
            "envoy", "-c", "/cfg/envoy.json", "--concurrency", "4",
@@ -364,30 +405,15 @@ def main():
             check("envoy started with all plugins loaded", False)
         else:
             check("envoy started with all plugins loaded", True)
-            for t in (lambda: test_http_headers(Path(work, "envoy.log")), test_api_key_auth, test_rate_limit, test_pii_mask,
-                      test_ext_authz, test_ext_authz_body, test_ext_authz_fail_open, test_ai_guard,
-                      test_tcp_quota, test_minimal, test_deflate, test_grpc_health, test_metrics):
-                try:
-                    t()
-                except Exception as e:  # report and continue with the other plugins
-                    check(t.__name__, False, repr(e))
+            run_tests([lambda: test_http_headers(read_log), test_api_key_auth, test_rate_limit,
+                       test_pii_mask, test_ext_authz, test_ext_authz_body, test_ext_authz_fail_open,
+                       test_ai_guard, test_tcp_quota, test_minimal, test_deflate, test_grpc_health,
+                       test_metrics])
     finally:
         stop_container(work, envoy)
         HEALTH.server.stop(None)
         log.close()
-    failed = [r for r in RESULTS if not r[1]]
-    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")
-    if failed:
-        print("---- envoy log (tail) ----")
-        with open(os.path.join(work, "envoy.log")) as f:
-            print("".join(f.readlines()[-80:]))
-        sys.exit(1)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a") as f:
-            f.write("### Envoy end-to-end\n\n| check | result |\n|---|---|\n")
-            for name, ok, _ in RESULTS:
-                f.write(f"| {name} | {'pass' if ok else 'FAIL'} |\n")
+    finish("Envoy end-to-end", read_log)
 
 
 if __name__ == "__main__":
