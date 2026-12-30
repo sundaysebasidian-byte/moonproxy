@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The example plugins `ai_guard`, `ext_authz`, `api_key_auth` and `rate_limit`
+  refuse to start on a setting of the wrong type. Before, `ai_guard` read
+  `"allowed_models": "gpt-4o-mini"` (text instead of a list) as "no list" and
+  allowed every model, and `ext_authz` read `"copy_back": "x-user-id"` the
+  same way and let a client forge that header.
+- Tests for the parts of the public API the examples do not use: trailers,
+  whole header maps, TCP data, ticks, queues, shutdown, log levels.
+
 ## 0.4.0
 
 No breaking changes: plugins written for 0.3.0 build unchanged.

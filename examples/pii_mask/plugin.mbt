@@ -5,7 +5,7 @@
 /// The response body is buffered until end of stream so that a number
 /// split across two chunks is still found; Envoy's buffer limit applies.
 /// Server-sent events (`text/event-stream`, e.g. streamed LLM answers) are
-/// buffered only up to the end of the last complete event (a blank line),
+/// released whenever the buffer ends with a complete event (a blank line),
 /// so they keep streaming event by event.
 ///
 /// Every body is inspected except known binary types (images, audio,
@@ -104,7 +104,7 @@ impl @moonproxy.HttpContext for MaskStream with fn on_response_headers(
     return Continue
   }
   if @moonproxy.get_response_header("content-encoding") is Some(enc) &&
-    enc != "identity" {
+    enc.to_lower() != "identity" {
     if self.root.skipped is Some(m) {
       m.increment()
     }

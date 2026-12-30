@@ -226,6 +226,11 @@ impl @moonproxy.RootContext for LimitRoot with fn on_plugin_start(self, _) {
   }
   let key_header = match cfg {
     { "key_header": String(h), .. } if h != "" => Some(h.to_lower())
+    { "key_header": _, .. } => {
+      // Not the source address instead: that would limit the wrong clients.
+      @moonproxy.log_error("rate_limit: key_header must be a header name")
+      return false
+    }
     _ => None
   }
   let buckets = match cfg {
@@ -241,6 +246,10 @@ impl @moonproxy.RootContext for LimitRoot with fn on_plugin_start(self, _) {
   }
   let (seed, confirmed) = match cfg {
     { "hash_seed": String(h), .. } if h != "" => (h, true)
+    { "hash_seed": _, .. } => {
+      @moonproxy.log_error("rate_limit: hash_seed must be non-empty text")
+      return false
+    }
     _ => (shared_seed(), false)
   }
   self.limits = { rate: r, burst, key_header, buckets, seed, }

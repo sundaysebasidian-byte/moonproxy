@@ -130,3 +130,15 @@ test "buckets is validated" {
     inspect(emu.start(), content="false")
   }
 }
+
+///|
+test "key_header and hash_seed must be text" {
+  for field in ["\"key_header\":1", "\"hash_seed\":12345"] {
+    let cfg = "{\"rate_per_second\":1,\{field}}"
+    if @proxytest.HostEmulator::new(plugin_config=@utf8.encode(cfg)).start() {
+      fail("accepted \{cfg}")
+    }
+  }
+  let cfg = b"{\"rate_per_second\":1,\"hash_seed\":\"s\",\"buckets\":8}"
+  assert_true(@proxytest.HostEmulator::new(plugin_config=cfg).start())
+}

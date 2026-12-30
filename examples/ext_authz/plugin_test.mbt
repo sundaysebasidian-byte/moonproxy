@@ -198,3 +198,35 @@ test "a repeated header name in configuration selects its values once" {
     content="1",
   )
 }
+
+///|
+/// `copy_back` written as a string used to count as empty, so a forged
+/// identity header reached the upstream.
+test "a mistyped setting stops the plugin instead of being ignored" {
+  for
+    bad in [
+      "\"copy_back\":\"x-user-id\"", "\"copy_back\":[1]", "\"copy_back\":[\"\"]",
+      "\"forward\":\"authorization\"", "\"fail_open\":\"false\"", "\"path\":1", "\"authority\":null",
+      "\"cluster\":\"\"",
+    ] {
+    let cfg = "{\"cluster\":\"authz\",\{bad}}"
+    let emu = @proxytest.HostEmulator::new(plugin_config=@utf8.encode(cfg))
+    if emu.start() {
+      fail("accepted \{cfg}")
+    }
+  }
+  let emu = setup(cfg="{\"cluster\":\"authz\",\"fail_open\":false}")
+  inspect(emu.http_calls().length(), content="0")
+}
+
+///|
+test "an unexpected status from the auth service is a 503" {
+  let emu = setup()
+  let id = request(emu)
+  emu.call_on_http_call_response(
+    emu.http_calls()[0].token,
+    [(":status", "500")],
+    b"",
+  )
+  inspect(emu.local_response(id).unwrap().status_code, content="503")
+}
