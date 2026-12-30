@@ -148,7 +148,7 @@ jobs:
         with:
           name: plugins-${{ matrix.sdk }}
           path: plugins
-      - run: docker pull -q "$IMAGE"
+      - run: python3 e2e/plugin_images.py "$IMAGE"
       - name: Install the gRPC test backend
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -238,5 +238,5 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build --release --locked --target wasm32-unknown-unknown
-      - run: sudo apt-get install -y -q wrk && docker pull -q envoyproxy/envoy:v1.34.1
+      - run: sudo apt-get install -y -q wrk && python3 e2e/plugin_images.py envoyproxy/envoy:v1.34.1
       - run: python3 bench/run.py plugins/http_headers.wasm bench/rust_headers/target/wasm32-unknown-unknown/release/rust_headers.wasm
