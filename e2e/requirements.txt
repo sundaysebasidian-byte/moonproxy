@@ -1,0 +1,2 @@
+# The gRPC backend of the end-to-end test.
+grpcio==1.86.1

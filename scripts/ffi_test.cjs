@@ -6,10 +6,11 @@
 // buffers handed over by the host) and reference counting (memory must stay
 // flat over many requests). The emulator tests cover behaviour; this covers
 // the bytes crossing the boundary.
-// Usage: node scripts/ffi_test.cjs <dir with minimal.wasm, pii_mask.wasm, rate_limit.wasm>
+// Usage: node scripts/ffi_test.cjs <dir with the compiled example plugins>
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 const dir = process.argv[2] || 'plugins';
 const OK = 0, NOT_FOUND = 1, BAD_ARGUMENT = 2, CAS_MISMATCH = 8, UNIMPLEMENTED = 12;
@@ -73,6 +74,8 @@ class Host {
     this.lastToken = 0;
     this.effective = [];
     this.continued = [];
+    this.grpc = [];          // every proxy_grpc_* call, in order
+    this.grpcStatus = [0, ''];
     const module = new WebAssembly.Module(fs.readFileSync(file));
     const env = {};
     for (const imp of WebAssembly.Module.imports(module)) {
@@ -204,6 +207,35 @@ class Host {
     this.dv.setUint32(retToken, token, true);
     return OK;
   }
+  // The strings and buffers of both gRPC entry points share one layout.
+  grpcOpen(kind, args, retToken) {
+    const [up, ul, sp, sl, mp, ml, hp, hl, bp, bl, timeout] = args;
+    const token = ++this.lastToken;
+    this.grpc.push({
+      kind, token, upstream: this.str(up, ul), service: this.str(sp, sl), rpc: this.str(mp, ml),
+      metadata: parsePairs(this.read(hp, hl)),
+      message: bp === undefined ? null : Buffer.from(this.read(bp, bl)).toString('hex'), timeout,
+    });
+    this.dv.setUint32(retToken, token, true);
+    return OK;
+  }
+  proxy_grpc_call(...args) { return this.grpcOpen('call', args.slice(0, 11), args[11]); }
+  proxy_grpc_stream(...args) { return this.grpcOpen('stream', args.slice(0, 8), args[8]); }
+  proxy_grpc_send(token, ptr, len, end) {
+    this.grpc.push({ kind: 'send', token, message: Buffer.from(this.read(ptr, len)).toString('hex'), end });
+    return OK;
+  }
+  proxy_grpc_close(token) { this.grpc.push({ kind: 'close', token }); return OK; }
+  proxy_grpc_cancel(token) { this.grpc.push({ kind: 'cancel', token }); return OK; }
+  proxy_get_status(retCode, retPtr, retLen) {
+    this.dv.setUint32(retCode, this.grpcStatus[0], true);
+    return this.give(enc.encode(this.grpcStatus[1]), retPtr, retLen);
+  }
+  proxy_call_foreign_function(np, nl, ap, al, retPtr, retLen) {
+    if (this.str(np, nl) !== 'compress') return NOT_FOUND;
+    return this.give(new Uint8Array(zlib.deflateSync(this.read(ap, al))), retPtr, retLen);
+  }
+  proxy_set_tick_period_milliseconds(ms) { this.tick = ms; return OK; }
   proxy_set_effective_context(id) { this.effective.push(id); return OK; }
   proxy_continue_stream(kind) { this.continued.push(kind); return OK; }
 
@@ -383,6 +415,84 @@ function testAiGuard() {
   flat('ai_guard', h, (i) => post(`{"model":"${i % 2 ? 'm' : 'x'}","max_tokens":${i},"messages":[]}`));
 }
 
+function testGrpcHealth() {
+  const h = load('grpc_health', { cluster: 'backend', service: 'shop', retry_ms: 500 });
+  check('grpc_health: tick period reaches the host', h.tick === 500, h.tick);
+  h.x.proxy_on_tick(1);
+  const [open, send] = h.grpc;
+  check('grpc_health: stream opened with every string in its place',
+    open.kind === 'stream' && open.upstream === 'backend' && open.service === 'grpc.health.v1.Health' &&
+    open.rpc === 'Watch' && open.metadata.length === 0, open);
+  check('grpc_health: request message sent, our side closed',
+    send.kind === 'send' && send.token === open.token && send.message === '0a0473686f70' && send.end === 1, send);
+  const receive = (token, bytes) => {
+    h.buffers[5] = new Uint8Array(bytes);
+    h.x.proxy_on_grpc_receive(1, token, bytes.length);
+    delete h.buffers[5];
+  };
+  let id = 2;
+  const request = (p, answer) => {
+    const ctx = id++;
+    h.local = null; h.grpc = []; h.effective = [];
+    h.maps = { 0: [[':method', 'GET'], [':path', p]] };
+    h.x.proxy_on_context_create(ctx, 1);
+    const action = h.x.proxy_on_request_headers(ctx, 2, 0);
+    const call = h.grpc[0];
+    if (call && answer) answer(call.token);
+    h.finish(ctx);
+    return { ctx, action, call };
+  };
+  receive(open.token, [8, 1]);
+  check('grpc_health: SERVING lets requests through', request('/').action === 0);
+  receive(open.token, [8, 2]);
+  check('grpc_health: NOT_SERVING answers 503', request('/').action === 1 && h.local.code === 503, h.local);
+  const ok = request('/healthz', (t) => receive(t, [8, 1]));
+  check('grpc_health: unary call carries message and timeout',
+    ok.call.kind === 'call' && ok.call.rpc === 'Check' && ok.call.message === '0a0473686f70' &&
+    ok.call.timeout === 1000, ok.call);
+  check('grpc_health: reply handled in the calling context',
+    h.effective.includes(ok.ctx) && h.local.code === 200 && h.local.body === '{"status":"SERVING"}', h.local);
+  const fail = (token) => { h.grpcStatus = [4, 'too slow']; h.x.proxy_on_grpc_close(1, token, 4); };
+  request('/healthz', fail);
+  check('grpc_health: status message read through proxy_get_status',
+    h.local.code === 502 && h.local.body === '{"grpc_status":4,"message":"too slow"}', h.local);
+  request('/healthz');
+  check('grpc_health: unanswered call cancelled with its stream',
+    h.grpc.length === 2 && h.grpc[1].kind === 'cancel' && h.grpc[1].token === h.grpc[0].token, h.grpc);
+  flat('grpc_health', h, (i) => {
+    receive(open.token, [8, 1 + (i % 2)]);
+    request('/healthz', i % 3 ? (t) => receive(t, [8, 1]) : fail);
+    h.logs = [];
+  });
+  h.grpc = [];
+  h.x.proxy_on_grpc_close(1, open.token, 14);
+  h.x.proxy_on_tick(1);
+  check('grpc_health: closed stream released, then a new one opened',
+    h.grpc.map((c) => c.kind).join() === 'close,stream,send', h.grpc);
+}
+
+function testDeflate() {
+  const h = load('deflate');
+  let id = 2;
+  const respond = (body) => {
+    const ctx = id++;
+    h.maps = { 0: [[':method', 'GET'], ['accept-encoding', 'deflate']], 2: [[':status', '200'], ['content-type', 'text/plain']] };
+    h.buffers = { 1: enc.encode(body) };
+    h.x.proxy_on_context_create(ctx, 1);
+    h.x.proxy_on_request_headers(ctx, 2, 1);
+    h.x.proxy_on_response_headers(ctx, 2, 0);
+    h.x.proxy_on_response_body(ctx, h.buffers[1].length, 1);
+    h.finish(ctx);
+    return zlib.inflateSync(h.buffers[1]).toString();
+  };
+  const text = 'moon'.repeat(20000);
+  check('deflate: foreign function result replaces the body',
+    respond(text) === text && h.buffers[1].length < 1000, h.buffers[1].length);
+  h.x.proxy_on_foreign_function(1, 7, 0);
+  check('deflate: an unhandled foreign callback is harmless', respond('x') === 'x');
+  flat('deflate', h, (i) => respond('body ' + i));
+}
+
 // Every example module must instantiate against this host's import list
 // and start with its documented configuration.
 function testAllLoad() {
@@ -395,7 +505,7 @@ function testAllLoad() {
   }
 }
 
-for (const t of [testMinimal, testPiiMask, testRateLimit, testExtAuthz, testAiGuard, testAllLoad]) {
+for (const t of [testMinimal, testPiiMask, testRateLimit, testExtAuthz, testAiGuard, testGrpcHealth, testDeflate, testAllLoad]) {
   try {
     t();
   } catch (e) {

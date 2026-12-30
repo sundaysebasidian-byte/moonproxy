@@ -7,7 +7,8 @@
   `/__seen` lists every request received so far);
 - 8082 auth: `/check` allows `authorization: Bearer good` (200 with
   `x-user-id: u-1`), denies anything else with 403;
-- 8083 TCP echo.
+- 8083 TCP echo;
+- 8084 gRPC health service (`start_health`, needs `grpcio`).
 """
 import json
 import socketserver
@@ -156,6 +157,68 @@ def start():
         s.daemon_threads = True
         threading.Thread(target=s.serve_forever, daemon=True).start()
     return servers
+
+
+class Health:
+    """`grpc.health.v1.Health` for the service "shop", without generated
+    protobuf code: the messages are one field each."""
+
+    STATUS = {"SERVING": b"\x08\x01", "NOT_SERVING": b"\x08\x02"}
+    REQUEST = b"\x0a\x04shop"
+
+    def __init__(self):
+        self.changed = threading.Condition()
+        self.status = "SERVING"
+        self.generation = 0  # raised to end every open Watch stream
+        self.watches = 0
+        self.server = None
+
+    def set(self, status):
+        with self.changed:
+            self.status = status
+            self.changed.notify_all()
+
+    def drop_watches(self):
+        with self.changed:
+            self.generation += 1
+            self.changed.notify_all()
+
+    def check(self, request, context):
+        import grpc
+        if request != self.REQUEST:
+            context.abort(grpc.StatusCode.NOT_FOUND, "unknown service")
+        return self.STATUS[self.status]
+
+    def watch(self, request, context):
+        import grpc
+        if request != self.REQUEST:
+            context.abort(grpc.StatusCode.NOT_FOUND, "unknown service")
+        with self.changed:
+            self.watches += 1
+            generation, sent = self.generation, None
+        while context.is_active():
+            with self.changed:
+                self.changed.wait_for(
+                    lambda: self.status != sent or self.generation != generation, timeout=0.5)
+                current, dropped = self.status, self.generation != generation
+            if dropped:
+                context.abort(grpc.StatusCode.UNAVAILABLE, "watch dropped")
+            if current != sent:
+                sent = current
+                yield self.STATUS[current]
+
+    def start(self):
+        import concurrent.futures
+        import grpc
+        self.server = grpc.server(concurrent.futures.ThreadPoolExecutor(max_workers=32))
+        self.server.add_generic_rpc_handlers([grpc.method_handlers_generic_handler(
+            "grpc.health.v1.Health", {
+                "Check": grpc.unary_unary_rpc_method_handler(self.check),
+                "Watch": grpc.unary_stream_rpc_method_handler(self.watch),
+            })])
+        if self.server.add_insecure_port("127.0.0.1:8084") != 8084:
+            raise RuntimeError("port 8084 is in use")
+        self.server.start()
 
 
 if __name__ == "__main__":

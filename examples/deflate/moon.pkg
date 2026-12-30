@@ -1,0 +1,15 @@
+import {
+  "sundaysebasidian-byte/moonproxy",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+import {
+  "sundaysebasidian-byte/moonproxy/proxytest",
+} for "test"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "wasm": { "export-memory-name": "memory" } },
+)
