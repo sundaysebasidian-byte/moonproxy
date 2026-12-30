@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the proxy-wasm export shims (exports.mbt) and the wasm link section
-of moon.pkg for plugin packages. Other entries in moon.pkg, including other
-`options(...)` keys such as `targets`, are kept.
+"""Generate the proxy-wasm export shims (exports.mbt) of plugin packages, and
+set the package kind and the exported memory name in their moon.pkg. Other
+entries in moon.pkg, including other `options(...)` keys such as `targets`,
+are kept. Needs moonc 1.0 or later (`#export_name`).
 
   python3 scripts/gen_exports.py              # every package under examples/
   python3 scripts/gen_exports.py path/to/pkg  # your own plugin package(s)
@@ -33,6 +34,11 @@ EXPORTS = [
     ("proxy_on_upstream_data", ["context_id", "data_size", "end_of_stream"], "Int32", "abi_on_upstream_data"),
     ("proxy_on_upstream_connection_close", ["context_id", "peer_type"], None, "abi_on_upstream_connection_close"),
     ("proxy_on_http_call_response", ["context_id", "token", "num_headers", "body_size", "num_trailers"], None, "abi_on_http_call_response"),
+    ("proxy_on_grpc_receive_initial_metadata", ["context_id", "token", "num_elements"], None, "abi_on_grpc_receive_initial_metadata"),
+    ("proxy_on_grpc_receive", ["context_id", "token", "message_size"], None, "abi_on_grpc_receive"),
+    ("proxy_on_grpc_receive_trailing_metadata", ["context_id", "token", "num_elements"], None, "abi_on_grpc_receive_trailing_metadata"),
+    ("proxy_on_grpc_close", ["context_id", "token", "status_code"], None, "abi_on_grpc_close"),
+    ("proxy_on_foreign_function", ["context_id", "function_id", "data_size"], None, "abi_on_foreign_function"),
 ]
 
 def shim():
@@ -41,6 +47,7 @@ def shim():
     for name, params, ret, target in EXPORTS:
         sig = ", ".join(f"{p} : Int32" for p in params)
         out.append("///|")
+        out.append(f'#export_name("{name}")')
         if target is None:
             out.append(f"pub fn {name}() -> Unit {{")
             out.append("  ()")
@@ -59,10 +66,8 @@ def shim():
         out.append("")
     return "\n".join(out)
 
-def link_entry(indent="  "):
-    names = "".join(f'{indent}      "{n}",\n' for n, *_ in EXPORTS)
-    return (f'{indent}link: {{\n{indent}  "wasm": {{\n{indent}    "exports": [\n' + names +
-            f'{indent}    ],\n{indent}    "export-memory-name": "memory",\n{indent}  }},\n{indent}}},\n')
+LINK = '  link: { "wasm": { "export-memory-name": "memory" } },\n'
+PKGTYPE = 'pkgtype(kind: "foreign_library")'
 
 def match_close(text, i):
     """Index just past the bracket that closes text[i] (skipping strings)."""
@@ -85,11 +90,21 @@ def match_close(text, i):
         i += 1
     raise SystemExit("unbalanced brackets in moon.pkg")
 
+def with_pkgtype(pkg):
+    """moon.pkg text declaring a package whose exports the host calls."""
+    m = re.search(r'^pkgtype\([^)]*\)', pkg, re.M)
+    if m:
+        return pkg[:m.start()] + PKGTYPE + pkg[m.end():]
+    at = pkg.find("options(")
+    if at < 0:
+        return pkg.rstrip() + "\n\n" + PKGTYPE + "\n"
+    return pkg[:at] + PKGTYPE + "\n\n" + pkg[at:]
+
 def with_link(pkg):
     """moon.pkg text with the wasm link entry set, other options kept."""
     start = pkg.find("options(")
     if start < 0:
-        return pkg.rstrip() + "\n\noptions(\n" + link_entry() + ")\n"
+        return pkg.rstrip() + "\n\noptions(\n" + LINK + ")\n"
     open_paren = start + len("options")
     end = match_close(pkg, open_paren)
     body = pkg[open_paren + 1:end - 1]
@@ -102,13 +117,13 @@ def with_link(pkg):
         if body[stop:stop + 1] == "\n":
             stop += 1
         line_start = m.start() + (1 if m.group(1) else 0)
-        body = body[:line_start] + link_entry() + body[stop:]
+        body = body[:line_start] + LINK + body[stop:]
     else:
         if not body.endswith("\n"):
             body = body.rstrip() + "\n"
         if body.strip() and not body.rstrip().endswith(","):
             body = body.rstrip() + ",\n"
-        body = body + link_entry()
+        body = body + LINK
     return pkg[:open_paren + 1] + body + pkg[end - 1:]
 
 def main():
@@ -122,7 +137,7 @@ def main():
     stale = []
     for d in dirs:
         want = {d / "exports.mbt": shim()}
-        want[d / "moon.pkg"] = with_link((d / "moon.pkg").read_text())
+        want[d / "moon.pkg"] = with_link(with_pkgtype((d / "moon.pkg").read_text()))
         for path, text in want.items():
             if not path.exists() or path.read_text() != text:
                 stale.append(str(path))
