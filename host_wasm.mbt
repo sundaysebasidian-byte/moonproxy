@@ -311,6 +311,7 @@ pub fn memory_allocate(size : Int32) -> Int32 {
 
 ///|
 /// Scratch area for host out-parameters (two pointers + a u32/u64).
+#valtype
 priv struct Ret {
   ptr : Int32
 }
@@ -389,8 +390,18 @@ fn get_with(call : (Ret) -> Int32) -> (Status, Bytes) {
 }
 
 ///|
+// `log`, `get_map_value` and `replace_map_value` run on nearly every request,
+// so they call the host directly: the closures of `with_str` and `get_with`
+// are heap-allocated.
+
+///|
 impl Host for FfiHost with fn log(_, level, msg) {
-  Status::from_int(with_str(msg, fn(p, l) { proxy_log(level.to_int(), p, l) }))
+  let m = @utf8.encode(msg)
+  let len = m.length()
+  let p = bytes_ptr(m)
+  let st = proxy_log(level.to_int(), p, len)
+  mem_free(p)
+  Status::from_int(st)
 }
 
 ///|
@@ -450,28 +461,34 @@ impl Host for FfiHost with fn set_map_pairs(_, kind, data) {
 
 ///|
 impl Host for FfiHost with fn get_map_value(_, kind, key) {
-  with_str(key, fn(kp, kl) {
-    get_with(fn(ret) {
-      proxy_get_header_map_value(
-        kind.to_int(),
-        kp,
-        kl,
-        ret.slot(0),
-        ret.slot(1),
-      )
-    })
-  })
+  let k = @utf8.encode(key)
+  let kl = k.length()
+  let kp = bytes_ptr(k)
+  let ret = Ret::new()
+  let st = proxy_get_header_map_value(
+    kind.to_int(),
+    kp,
+    kl,
+    ret.slot(0),
+    ret.slot(1),
+  )
+  mem_free(kp)
+  let st = Status::from_int(st)
+  (st, if st == Ok { ret.take_bytes() } else { b"" })
 }
 
 ///|
 impl Host for FfiHost with fn replace_map_value(_, kind, key, value) {
-  Status::from_int(
-    with_str(key, fn(kp, kl) {
-      with_str(value, fn(vp, vl) {
-        proxy_replace_header_map_value(kind.to_int(), kp, kl, vp, vl)
-      })
-    }),
-  )
+  let k = @utf8.encode(key)
+  let v = @utf8.encode(value)
+  let kl = k.length()
+  let vl = v.length()
+  let kp = bytes_ptr(k)
+  let vp = bytes_ptr(v)
+  let st = proxy_replace_header_map_value(kind.to_int(), kp, kl, vp, vl)
+  mem_free(kp)
+  mem_free(vp)
+  Status::from_int(st)
 }
 
 ///|
