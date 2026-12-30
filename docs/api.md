@@ -105,6 +105,15 @@ header map 在 ABI 上的编码（`serialize_map` / `deserialize_map` 及其 `_b
 | `proxy_enqueue_shared_queue` | `enqueue_shared_queue(id, data)` | `enqueue_shared_queue` |
 | `proxy_dequeue_shared_queue` | `dequeue_shared_queue(id) -> Bytes?` | `dequeue_shared_queue` |
 
+## Higress 的 matchRules
+
+不属于 ABI，在单独的 `higress` 包里，签名见 [higress/pkg.generated.mbti](../higress/pkg.generated.mbti)，用法见 [deploy.md](deploy.md#按路由域名或服务区分配置)。
+
+| 函数 | 作用 |
+|---|---|
+| `@higress.Rules::parse(config, parse)` | 在 `on_plugin_start` 里解析 `defaultConfig` 和所有规则 |
+| `Rules::get()` | 在 `on_request_headers` 里取当前请求适用的配置，没有则为 `None` |
+
 ## 指标、日志、时间
 
 | 宿主调用 | moonproxy | Rust SDK |

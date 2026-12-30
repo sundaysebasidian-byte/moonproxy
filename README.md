@@ -120,7 +120,7 @@ curl -i -H 'x-api-key: k' localhost:10000  # 200 hello
 |---|---|---|
 | [minimal](examples/minimal) | 快速开始里的插件 | 直接回复、改请求头 |
 | [http_headers](examples/http_headers) | 加响应头、记录请求 | 插件配置、日志 |
-| [api_key_auth](examples/api_key_auth) | API key 鉴权，向上游传递调用方身份 | 配置校验、改请求头 |
+| [api_key_auth](examples/api_key_auth) | API key 鉴权，向上游传递调用方身份 | 配置校验、改请求头、Higress `matchRules` |
 | [rate_limit](examples/rate_limit) | 跨 worker 的令牌桶限流 | 共享数据与 CAS、属性 |
 | [ext_authz](examples/ext_authz) | 调用外部 HTTP 服务鉴权 | HTTP callout、暂停与恢复 |
 | [grpc_health](examples/grpc_health) | 后端不健康时直接回 503 | gRPC 流、gRPC 调用、定时器 |
@@ -158,13 +158,13 @@ python3 -m venv .venv && .venv/bin/pip install -r e2e/requirements.txt
 | 构建 | 全部示例编译成 wasm，核对导出和导入，再由 JS 宿主直接按 ABI 驱动，含内存增长检查 |
 | 端到端 | 全部示例和上面的快速开始在 Envoy 1.34.1、1.37.11、1.38.9、1.39.6、1.40.2 里各运行一遍 |
 | Istio | 全部示例通过 `TrafficExtension` 和 `WasmPlugin` 装进 Istio 1.31.6、1.32.2 的入口网关，跑同一套端到端检查 |
-| Higress | 除 tcp_quota 外的示例通过 `WasmPlugin` 逐个装进 Higress 2.2.8 的网关，跑同一套端到端检查 |
+| Higress | 除 tcp_quota 外的示例通过 `WasmPlugin` 逐个装进 Higress 2.2.8 的网关，跑同一套端到端检查；api_key_auth 另外验证 `matchRules` |
 | 发布包 | 从 `moon package` 的归档建一个独立模块，测试并构建 |
 
 ## 文档
 
 - [docs/api.md](docs/api.md)：ABI、moonproxy、Rust SDK 三者的对照表，适合从 Rust SDK 迁移时查找
-- [docs/deploy.md](docs/deploy.md)：在 Istio 和 Higress 里加载插件
+- [docs/deploy.md](docs/deploy.md)：在 Istio 和 Higress 里加载插件，用 Higress 的 `matchRules` 按路由区分配置
 - [docs/emulator.md](docs/emulator.md)：模拟宿主建模了哪些 Envoy 规则，哪些没有
 - [docs/verification.md](docs/verification.md)：发现过的问题和守住它们的测试
 - [bench/README.md](bench/README.md)：与 Rust SDK 的性能对比
@@ -173,7 +173,7 @@ python3 -m venv .venv && .venv/bin/pip install -r e2e/requirements.txt
 ## 限制
 
 - 只在上面列出的 Envoy、Istio 和 Higress 版本上验证过，模拟宿主的规则以 Envoy 1.34 的源码为准。
-- 在 Higress 里只支持全局配置（`defaultConfig`），不支持 `matchRules`；Higress 也没有 TCP 插件。
+- Higress 没有 TCP 插件。
 - gRPC 消息是原始 protobuf 字节，编解码需要自备；[grpc_health](examples/grpc_health/health.mbt) 里有一个手写的小例子。
 - 每个请求的额外开销约为 Rust SDK 的 1.8 倍，见[基准记录](bench/README.md)。
 - 插件里请用 `@moonproxy.log_info` 等函数写日志，Envoy 不提供 `println` 需要的宿主函数。

@@ -1,0 +1,25 @@
+// Generated file, DON'T EDIT IT
+package "sundaysebasidian-byte/moonproxy/higress"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "sundaysebasidian-byte/moonproxy",
+}
+
+// Values
+
+// Errors
+#derive(@debug.Debug)
+pub suberror ConfigError {
+  ConfigError(String)
+}
+
+// Types and methods
+type Rules[C]
+pub fn[C] Rules::get(Self[C]) -> C? raise @moonproxy.HostError
+pub fn[C] Rules::parse(Bytes, (@json.Json) -> C raise) -> Self[C] raise
+
+// Type aliases
+
+// Traits

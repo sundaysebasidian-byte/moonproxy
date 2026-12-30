@@ -2,13 +2,17 @@
 
 ## Unreleased
 
+- New package `higress`: `Rules` supports the `matchRules` of a Higress
+  `WasmPlugin`, a configuration per route, domain or service. A plugin that
+  uses it still takes a plain configuration in Envoy and Istio.
+  `api_key_auth` does, and CI checks it in Higress.
 - CI runs the end-to-end tests and the README quick start in Envoy 1.37.11,
   1.38.9, 1.39.6 and 1.40.2 as well as 1.34.1. No change to the SDK was
   needed.
 - CI also loads the example plugins into real gateways and sends the same
   checks through them: Istio 1.31.6 and 1.32.2 (`TrafficExtension` and
   `WasmPlugin`), Higress 2.2.8 (`WasmPlugin`, all but `tcp_quota`). The SDK
-  works in both unchanged; `docs/deploy.md` shows the resources.
+  worked in both unchanged; `docs/deploy.md` shows the resources.
 
 ## 0.2.0
 
