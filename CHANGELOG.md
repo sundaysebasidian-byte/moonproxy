@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+No breaking changes: plugins written for 0.2.0 build unchanged.
 
 - New package `higress`: `Rules` supports the `matchRules` of a Higress
   `WasmPlugin`, a configuration per route, domain or service. A plugin that
